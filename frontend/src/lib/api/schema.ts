@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The current terms of use. */
+        /** The current terms of use, with links to the privacy notice and imprint. */
         get: operations["get_terms"];
         put?: never;
         post?: never;
@@ -1277,7 +1277,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The current terms of use. */
+            /** @description The current terms of use, with links to the privacy notice and imprint. */
             200: {
                 headers: {
                     [name: string]: unknown;
