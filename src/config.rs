@@ -226,7 +226,7 @@ pub struct Terms {
     pub url: Url,
 }
 
-/// A published legal document linked from the portal and its emails.
+/// A published legal document linked from every portal page.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LegalDocument {
@@ -751,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn legal_document_urls_must_be_public_http_urls() {
+    fn legal_document_urls_must_be_plain_http_urls() {
         for variable in ["APP_PRIVACY_NOTICE__URL", "APP_IMPRINT__URL"] {
             for invalid in [
                 "javascript:alert(1)",

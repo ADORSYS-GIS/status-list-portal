@@ -28,13 +28,13 @@ pub struct TermsResponse {
     imprint_url: String,
 }
 
-/// The current terms of use.
+/// The current terms of use, with links to the privacy notice and imprint.
 #[utoipa::path(
     get,
     path = "/api/v1/terms",
     tag = "terms",
     responses(
-        (status = 200, description = "The current terms of use.", body = TermsResponse),
+        (status = 200, description = "The current terms of use, with links to the privacy notice and imprint.", body = TermsResponse),
     ),
 )]
 pub async fn get_terms(ctx: ServerContext) -> Json<TermsResponse> {

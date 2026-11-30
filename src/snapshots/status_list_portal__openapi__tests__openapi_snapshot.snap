@@ -1023,11 +1023,11 @@ expression: openapi
         "tags": [
           "terms"
         ],
-        "summary": "The current terms of use.",
+        "summary": "The current terms of use, with links to the privacy notice and imprint.",
         "operationId": "get_terms",
         "responses": {
           "200": {
-            "description": "The current terms of use.",
+            "description": "The current terms of use, with links to the privacy notice and imprint.",
             "content": {
               "application/json": {
                 "schema": {
