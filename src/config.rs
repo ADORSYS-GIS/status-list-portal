@@ -549,7 +549,9 @@ fn http_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Url, D::Error>
                 && url.fragment().is_none()
         })
         .ok_or_else(|| {
-            de::Error::custom("must be an http:// or https:// URL without credentials or query")
+            de::Error::custom(
+                "must be an http:// or https:// URL without credentials, query or fragment",
+            )
         })
 }
 
@@ -757,6 +759,7 @@ mod tests {
                 "javascript:alert(1)",
                 "https://user@example.com/legal",
                 "https://example.com/legal?token=secret",
+                "https://example.com/legal#privacy",
             ] {
                 let error = load(&[(variable, invalid)]).unwrap_err();
                 assert!(
