@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The current terms of use. */
+        /** The current terms of use, with links to the privacy notice and imprint. */
         get: operations["get_terms"];
         put?: never;
         post?: never;
@@ -462,6 +462,16 @@ export interface components {
          */
         SigningAlgorithm: "ES256" | "ES384" | "EdDSA" | "PS256";
         TermsResponse: {
+            /**
+             * @description Where the imprint is published.
+             * @example https://portal.example.com/imprint
+             */
+            imprint_url: string;
+            /**
+             * @description Where the privacy notice is published.
+             * @example https://portal.example.com/privacy
+             */
+            privacy_notice_url: string;
             /**
              * @description Where the current terms are published.
              * @example https://portal.example.com/terms
@@ -1267,7 +1277,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The current terms of use. */
+            /** @description The current terms of use, with links to the privacy notice and imprint. */
             200: {
                 headers: {
                     [name: string]: unknown;
