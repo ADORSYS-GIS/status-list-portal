@@ -332,3 +332,38 @@ jobs:
 
       - name: Check spelling
         uses: crate-ci/typos@7f9d0819ca1c008ade73f4b41fa9d258d48f605b # v1.51.1
+
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          dir="${RUNNER_TEMP}/actionlint"
+          mkdir -p "$dir"
+          curl --silent --show-error --fail --location \
+            --retry 5 --retry-delay 5 --retry-connrefused \
+            --output "${dir}/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${dir}/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "${dir}/actionlint.tar.gz" -C "$dir" actionlint
+          echo "$dir" >> "$GITHUB_PATH"
+
+      # With the runner's shellcheck, it also lints the workflows' run steps.
+      - name: Lint the workflows
+        run: actionlint
+
+      - name: Lint the scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      # verify-image.sh stands between a digest and the cluster.
+      - name: Check that verify-image.sh refuses what it should
+        run: bash scripts/verify-image-selftest.sh

@@ -32,7 +32,7 @@ The [release workflow](../.github/workflows/release.yml):
 6. tags the digest `X.Y.Z` and `X.Y`;
 7. creates the GitHub release, with the changelog entry and the digest in its notes.
 
-Nothing is signed until every check passes, so a signature means the image passed them, and a failed run leaves only unsigned digests behind. Re-running a failed release, all its jobs or only the failed ones, never moves `X.Y.Z` to another build.
+Nothing is signed until every check passes, so a signature means the image passed them, and a run that fails before signing leaves only unsigned digests behind. Re-running all of a run's jobs never moves `X.Y.Z` to another build.
 
 The signature and attestation certificates name the release workflow, the tag and the commit, and Sigstore's public Rekor log keeps them for good.
 
@@ -42,20 +42,34 @@ GHCR creates the package on the first push, private. The check jobs then fail, b
 
 ### A failed release
 
-If the workflow fails before it tags the image, nothing points to what it pushed. Fix the cause on `main`, then move the tag to the fix:
+If the workflow fails before it signs the image, nothing points to what it pushed. Fix the cause on `main`, then move the tag to the fix commit. The tag releases everything on `main` up to that commit, so check that the changelog entry still covers it, and complete the entry in the fix if not.
 
 ```sh
 git push --delete origin v0.2.0
 git fetch origin
-git tag --force v0.2.0 origin/main
+git tag --force v0.2.0 <fix commit>
 git push origin v0.2.0
+```
+
+If it fails after signing, re-run only its failed jobs, so that it tags and releases the digest it signed: re-running all of them builds and signs another. Once `X.Y.Z` is tagged, a run with a new build stops before signing, as `X.Y.Z` names another image. If the run that tagged it can no longer be re-run, create the release by hand for the digest `X.Y.Z` names:
+
+```sh
+image=ghcr.io/adorsys-gis/status-list-portal
+digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${image}:0.2.0")
+bash scripts/verify-image.sh "${image}@${digest}" v0.2.0
+changes=$(bash scripts/release-notes.sh 0.2.0)
+gh release create v0.2.0 --verify-tag --title v0.2.0 --notes "${changes}
+
+### Image
+
+${image}@${digest}"
 ```
 
 Once the release exists, leave its tag alone and release a new version instead. To roll a deployment back, deploy the previous release's digest: every release keeps its own.
 
 ## Verifying an image
 
-Before deploying a digest, check that this repository's release workflow built and signed it. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and [gh](https://cli.github.com) signed in to GitHub:
+Before deploying a digest, check that this repository's release workflow built and signed it. With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later and [gh](https://cli.github.com) signed in to GitHub:
 
 ```sh
 bash scripts/verify-image.sh ghcr.io/adorsys-gis/status-list-portal@sha256:<digest> v0.2.0
@@ -72,4 +86,6 @@ gh attestation verify "oci://$image" --repo ADORSYS-GIS/status-list-portal \
   --cert-identity "$identity" --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
 ```
 
-Both pin the exact workflow and tag. A looser check, such as `--repo` alone, would also accept a signature from another workflow or branch of the repository. The script also requires the signature and the provenance to name the commit the tag names now, which refuses what a run left behind before its tag was moved; that the verified provenance names the digest, since some versions of gh exit 0 without finding any; and that the commit is on `main`: a tag on another branch runs that branch's copy of the workflow, which may skip the workflow's own check.
+Both pin the exact workflow and tag. A looser check, such as `--repo` alone, would also accept a signature from another workflow or branch of the repository. The script also requires the signature and the provenance to name the commit the tag names now, which refuses what a run left behind before its tag was moved; that the verified provenance names the digest, since some versions of gh exit 0 without finding any; and that the commit is on `main`: a tag on another branch runs that branch's copy of the workflow, which may skip the workflow's own check. `scripts/verify-image-selftest.sh`, run in CI, proves that the script refuses each of these.
+
+The release workflow signs with cosign 3, in the Sigstore bundle format. Older versions of cosign, and admission controllers that only read the legacy `.sig` tag, may not find the signature: check that the cluster's controller reads it before making it enforce signatures.

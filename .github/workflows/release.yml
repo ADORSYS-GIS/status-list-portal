@@ -240,7 +240,7 @@ jobs:
           error="${RUNNER_TEMP}/tag-lookup.txt"
           if tagged=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${IMAGE}:${VERSION}" 2> "$error"); then
             if [ "$tagged" != "$DIGEST" ]; then
-              echo "::error::${IMAGE}:${VERSION} names ${tagged} already: release a new version instead."
+              echo "::error::${IMAGE}:${VERSION} names ${tagged} already, tagged by an earlier run that did not create the release: re-run that run's failed jobs if you still can, or create the release by hand (docs/releasing.md)."
               exit 1
             fi
           elif ! grep -q 'not found' "$error"; then

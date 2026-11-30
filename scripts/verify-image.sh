@@ -27,13 +27,20 @@ if [[ ! "$tag" =~ ^v[0-9A-Za-z.-]+$ ]]; then
     echo "'${tag}' is not a release tag, such as v0.1.0."
     exit 1
 fi
+# cosign 3 signs in the Sigstore bundle format, which older versions may not find.
+cosign_version=$(cosign version 2> /dev/null | awk '$1 == "GitVersion:" { print $2 }')
+if [[ ! "$cosign_version" =~ ^v?([0-9]+)\. ]] || ((BASH_REMATCH[1] < 3)); then
+    echo "This needs cosign 3 or later, found '${cosign_version}'."
+    exit 1
+fi
 
 # Exactly the release workflow at this tag: the repository alone would also accept a
 # signature from any other workflow or ref of it.
 identity="https://github.com/${repository}/${WORKFLOW}@refs/tags/${tag}"
 # And at the commit the tag names now: a tag moved after a failed release leaves the earlier
 # run's signatures behind, issued to the same identity.
-commit=$(gh api "repos/${repository}/commits/${tag}" --jq .sha)
+# The full ref, which a branch of the same name cannot shadow.
+commit=$(gh api "repos/${repository}/commits/refs/tags/${tag}" --jq .sha)
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Could not find the commit ${tag} names."
     exit 1
