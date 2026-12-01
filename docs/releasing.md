@@ -65,6 +65,8 @@ gh release create v0.2.0 --verify-tag --title v0.2.0 --notes "${changes}
 ${image}@${digest}"
 ```
 
+For a prerelease, such as `v0.2.0-rc.1`, use its version and tag (`0.2.0-rc.1`, `v0.2.0-rc.1`) and add `--prerelease`, as the workflow does.
+
 Once the release exists, leave its tag alone and release a new version instead. To roll a deployment back, deploy the previous release's digest: every release keeps its own.
 
 ## Verifying an image
