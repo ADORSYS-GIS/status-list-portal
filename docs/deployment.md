@@ -9,7 +9,7 @@ The portal is one container: the server, which also serves the frontend. It need
 
 ## The image
 
-Each release publishes the image as `ghcr.io/adorsys-gis/status-list-portal`, for `linux/amd64` and `linux/arm64`, tagged `X.Y.Z` and `X.Y`. The package is public, so pulling it needs no credentials. Deploy the digest from the release's notes rather than a tag, which can move, and verify it first, as [Releasing the portal](releasing.md#verifying-an-image) shows.
+Each release publishes the image as `ghcr.io/adorsys-gis/status-list-portal`, for `linux/amd64` and `linux/arm64`, tagged `X.Y.Z` and `X.Y`. Deploy the digest from the release's notes rather than a tag, which can move, and verify it first, as [Releasing the portal](releasing.md#verifying-an-image) shows. In Kubernetes, `scripts/deploy.sh` does both, as [below](#running-in-kubernetes).
 
 To build it yourself:
 
@@ -17,9 +17,7 @@ To build it yourself:
 docker build --tag status-list-portal .
 ```
 
-The image runs `portal server` on port 8080 as a user without privileges. It sets `APP_ENV=production`, `APP_LOG_FORMAT=json` and the frontend's location. The server is one static binary, so the image holds no C library and no shell, only the CA certificates for the HTTPS calls the server makes. CI builds it for every change.
-
-It builds for `linux/amd64` and `linux/arm64`, such as with `docker buildx build --platform linux/amd64,linux/arm64`. The server is cross-compiled for each, not emulated.
+The image runs `portal server` on port 8080 as a user without privileges. It sets `APP_ENV=production`, `APP_LOG_FORMAT=json` and the frontend's location. The server is one static binary, so the image holds no C library and no shell, only the CA certificates for the HTTPS calls the server makes.
 
 Operators' commands run from the same image, in place of `server`:
 
@@ -76,72 +74,174 @@ Then `APP_ADMIN_API__PRINCIPAL` is `portal`, `APP_ADMIN_API__KEY_ID` is `portal-
 | `APP_MANAGEMENT_API__URL`, `__AUDIENCE` | the management API's public URL and audience |
 | `APP_TERMS__VERSION`, `APP_TERMS__URL` | `2026-10-22`, `https://example.com/portal-terms` |
 
-Keep the secrets out of the environment: the database URL, the session key and the GitHub client secret can each come from a file, named by the variable with `_FILE` appended, instead of from `APP_DATABASE__URL` and the like. With a Kubernetes Secret mounted at `/run/secrets/portal`:
-
-```yaml
-env:
-  - name: APP_DATABASE__URL_FILE
-    value: /run/secrets/portal/database-url
-  - name: APP_SESSION__KEY_FILE
-    value: /run/secrets/portal/session-key
-  - name: APP_GITHUB__CLIENT_SECRET_FILE
-    value: /run/secrets/portal/github-client-secret
-  - name: APP_ADMIN_API__SIGNING_KEY_FILE
-    value: /run/secrets/portal/admin-key.pem
-```
+Keep the secrets out of the environment: the database URL, the session key and the GitHub client secret can each come from a file, named by the variable with `_FILE` appended, instead of from `APP_DATABASE__URL` and the like. The manifests in [`deploy/`](../deploy) mount each workload's Secret at `/run/secrets/portal` and point these variables at its files, as [The Secrets](#the-secrets) lists.
 
 A setting given both ways, or a file that is missing or empty, stops the server at startup. Changing the session key signs everyone out.
 
 ## Running in Kubernetes
 
-The image needs no shell, no root and no writable file system. A pod spec along these lines keeps it that way, and lets the server read the Secret's files:
+[`deploy/`](../deploy) holds the manifests, as kustomizations, which `scripts/deploy.sh` applies with a release's image:
 
-```yaml
-spec:
-  terminationGracePeriodSeconds: 45
-  automountServiceAccountToken: false
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    seccompProfile:
-      type: RuntimeDefault
-  containers:
-    - name: portal
-      image: status-list-portal
-      ports:
-        - containerPort: 8080
-      securityContext:
-        allowPrivilegeEscalation: false
-        readOnlyRootFilesystem: true
-        capabilities:
-          drop: [ALL]
-      volumeMounts:
-        - name: secrets
-          mountPath: /run/secrets/portal
-          readOnly: true
-      startupProbe:
-        httpGet: { path: /health/live, port: 8080 }
-        periodSeconds: 5
-        timeoutSeconds: 3
-        failureThreshold: 12
-      livenessProbe:
-        httpGet: { path: /health/live, port: 8080 }
-        periodSeconds: 10
-        timeoutSeconds: 3
-      readinessProbe:
-        httpGet: { path: /health/ready, port: 8080 }
-        periodSeconds: 5
-        timeoutSeconds: 3
-  volumes:
-    - name: secrets
-      secret:
-        secretName: status-list-portal
-        defaultMode: 0440
+- [`deploy/base`](../deploy/base): the server's Deployment, Service and PodDisruptionBudget, its settings and its NetworkPolicies. Any cluster can use it through an overlay.
+- [`deploy/migrate`](../deploy/migrate): the migration Job alone. A Job cannot be changed once created, and Kustomize has no hooks, so it is applied and awaited before each rollout.
+- [`deploy/overlays/adorsys`](../deploy/overlays/adorsys) and its `migrate/`: the adorsys cluster, beside the `statuslist` release of the Status List Server. Their `common/` component holds the secret store they share.
+
+An overlay sets the namespace, the settings, the Secrets and the route from the edge, and keeps its overlay of `deploy/migrate` in its `migrate/` directory, where `scripts/deploy.sh` looks for it. No overlay names the image: `scripts/deploy.sh` takes a release's tag, reads the digest from the release's notes, verifies it with [`scripts/verify-image.sh`](releasing.md#verifying-an-image), and applies the manifests with that digest in place of the image. It refuses manifests that run any other image. Its `settings.env` replaces the base's examples, and [`.env.template`](../.env.template) describes each setting. A change to the settings gives their ConfigMap a new name, which rolls the server's pods.
+
+The pods run as the image's unprivileged user, with no service account token, no capabilities and a read-only file system, so their namespace can enforce the restricted Pod Security Standard. The server runs one replica: a rollout starts the new pod before it stops the old one, but a node drain takes the portal down until its pod starts elsewhere. Every object is labelled `app.kubernetes.io/name: status-list-portal`, and each workload's `app.kubernetes.io/component` is `server` or `migrate`. The Status List Server's NetworkPolicy selects the server by these labels to let it reach its admin port.
+
+### The Secrets
+
+Each workload mounts a Secret of its own at `/run/secrets/portal`, with only the keys it reads:
+
+| Secret | Keys | Mounted by |
+| --- | --- | --- |
+| `status-list-portal` | `database-url`, `session-key`, `github-client-secret`, `admin-key.pem` | the server |
+| `status-list-portal-migrator` | `database-url` | the migration job |
+
+The server connects with the server's role, the migration job with the migration role. With `APP_DATABASE__TLS_CA_FILE=/run/secrets/portal/database-ca.pem`, as the adorsys overlay sets it, each Secret also holds the database's CA as `database-ca.pem`.
+
+The adorsys overlay makes the Secrets with the External Secrets Operator, from AWS Secrets Manager in `eu-central-1`. Each value is a secret of its own there, in plain text, named `status-list-portal/` followed by `database-url`, `migrator-database-url`, `database-ca`, `session-key`, `github-client-secret` or `admin-key`. The operator reads them with its own AWS identity, as it does for the Status List Server.
+
+### The network
+
+The NetworkPolicies allow only this:
+
+- The edge reaches the server's port, and nothing reaches the migration job. The base admits an upstream ingress-nginx install: namespace `ingress-nginx`, pods labelled `app.kubernetes.io/name: ingress-nginx`. An overlay whose edge differs patches the `status-list-portal-server` policy.
+- Every pod reaches DNS in `kube-system`, and Postgres on port 5432 wherever it runs.
+- The server reaches the admin API on port 8002: in any namespace in the base, and only on the pods of `statuslist` in the adorsys overlay.
+- Outside the cluster, the server reaches GitHub on port 443. Private and link-local addresses are left out, the cloud's metadata service with them.
+
+The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's pod addresses, which is safe only while nothing else can reach the server. Sending telemetry to a collector, as [telemetry.md](telemetry.md) describes, needs one more egress rule.
+
+### Prerequisites
+
+- `kubectl` 1.27 or later, and Kubernetes 1.30 or later, for the server's `preStop` sleep. To verify the image, `scripts/deploy.sh` also needs cosign 3 or later, and [gh](https://cli.github.com) signed in to GitHub.
+- Postgres with TLS, and the two roles and their grants, as [Database roles and migrations](#database-roles-and-migrations) describes.
+- The GitHub OAuth app, and the admin key, with the portal listed in the Status List Server's registry. If the Status List Server's NetworkPolicy is on, it must admit the portal's server to the admin port.
+- The values of the Secrets. For the adorsys overlay, they go in AWS Secrets Manager, where the External Secrets Operator may read them.
+- An edge that terminates HTTPS for the portal's hostname, with its pod addresses in `APP_SERVER__TRUSTED_PROXIES`, on a cluster that enforces NetworkPolicy.
+
+### First install
+
+On the adorsys cluster, create the namespace once, set up the [automatic deployments](#automatic-deployments), and deploy the latest release, such as `v0.1.0`, by running the **Deploy** workflow with its tag, or from a checkout:
+
+```sh
+kubectl apply -f deploy/overlays/adorsys/namespace.yaml
+bash scripts/deploy.sh deploy/overlays/adorsys v0.1.0
 ```
 
-Restrict the network too, such as with a NetworkPolicy: only the ingress controller needs to reach the portal, since a client that connects directly bypasses the proxy's timeouts. The portal needs only its database, the Status List Server's admin API, GitHub, and the OpenTelemetry Collector if it exports telemetry.
+The namespace stays out of the kustomizations, so that deleting one of them never deletes it.
+
+On another cluster, write two kustomizations of your own, as the adorsys overlay does: one of `deploy/base`, with the namespace, the settings and the route, and one of `deploy/migrate` in its `migrate/` directory:
+
+```yaml
+# portal/kustomization.yaml
+namespace: portal
+resources:
+  - ../status-list-portal/deploy/base
+  - ingress.yaml
+configMapGenerator:
+  - name: status-list-portal
+    behavior: replace
+    envs: [settings.env]
+```
+
+```yaml
+# portal/migrate/kustomization.yaml
+namespace: portal
+resources:
+  - ../../status-list-portal/deploy/migrate
+```
+
+Then create the namespace and plain Secrets, from files named after their keys, and deploy:
+
+```sh
+kubectl create namespace portal
+kubectl label namespace portal pod-security.kubernetes.io/enforce=restricted
+kubectl -n portal create secret generic status-list-portal-migrator \
+  --from-file=database-url=migrator-database-url
+kubectl -n portal create secret generic status-list-portal --from-file=database-url \
+  --from-file=session-key --from-file=github-client-secret --from-file=admin-key.pem
+bash status-list-portal/scripts/deploy.sh portal v0.1.0
+```
+
+If the database's certificate needs a CA of its own, add `--from-file=database-ca.pem` to each Secret and set `APP_DATABASE__TLS_CA_FILE` for every workload, as the adorsys overlay does: in `settings.env`, and with a patch of the migration job.
+
+`scripts/deploy.sh` takes these steps, which can also be run by hand:
+
+1. It takes the image's digest from the release's notes, `gh release view v0.1.0`, and verifies it with `scripts/verify-image.sh`.
+2. `kubectl -n portal delete job status-list-portal-migrate --ignore-not-found --cascade=foreground` removes the last migration job, whose pod template cannot change, and its pods.
+3. `kubectl kustomize portal/migrate`, with the digest in place of the image, goes to `kubectl apply -f -`, which starts the new one.
+4. `kubectl -n portal wait --for=condition=complete job/status-list-portal-migrate --timeout=11m` waits for it to complete. The job tries three times and gives up after 10 minutes; if it fails, `kubectl -n portal logs job/status-list-portal-migrate` shows why, and the server must stay as it is. The script stops as soon as the job fails, where `wait` waits for its timeout.
+5. `kubectl kustomize portal`, with the digest in place of the image, goes to `kubectl apply -f -`, which applies the server and its settings.
+6. `kubectl -n portal rollout status deployment/status-list-portal` waits for the new pod to be ready.
+
+### Automatic deployments
+
+The release workflow ends with the [deploy workflow](../.github/workflows/deploy.yml), which deploys each release, prereleases included, to the adorsys cluster: it runs `scripts/deploy.sh` on the manifests of the release's tag, then checks `/health/ready` through the edge. Run the **Deploy** workflow from the Actions tab to deploy a release again: on `main`, with `main`'s manifests, or on a release's tag, with that release's. It refuses any other branch.
+
+It needs, once:
+
+- An IAM role that trusts GitHub's OIDC provider for the subject `repo:ADORSYS-GIS/status-list-portal:environment:adorsys` alone, so that only the deploy job may assume it, and that may call `eks:DescribeCluster` on the cluster.
+- An EKS access entry for the role, bound in the `status-list-portal` namespace, and nowhere else, to a role that may manage what the overlay applies: Deployments, Jobs, Services, ConfigMaps, ServiceAccounts, PodDisruptionBudgets, NetworkPolicies, Ingresses, ExternalSecrets and SecretStores, and read pods, their logs and events.
+- A GitHub environment named `adorsys`, with the role's ARN as its secret `AWS_DEPLOY_ROLE_ARN`, and deployments allowed from `main` and `v*` tags only. Required reviewers on the environment make each deployment wait for one of them to approve it.
+- The namespace, created as [First install](#first-install) shows.
+
+A failed deployment leaves the release published, and the running release in place, unless only the edge check failed: the new pod is then ready, and the edge is what to look at. Run the **Deploy** workflow again with the release's tag once the cause is fixed.
+
+### Verification
+
+1. `kubectl -n status-list-portal get job,deployment` shows the migration job `Complete` and the deployment ready.
+2. `curl --fail https://<portal host>/health/ready` answers 200 through the edge.
+3. `kubectl -n status-list-portal logs deployment/status-list-portal` shows that the server is listening, with no warning about `APP_SERVER__TRUSTED_PROXIES`.
+4. From another namespace, the server's pod cannot be reached, so this `wget` fails:
+
+   ```sh
+   ip=$(kubectl -n status-list-portal get pod -l app.kubernetes.io/component=server \
+     -o jsonpath='{.items[0].status.podIP}')
+   kubectl -n default run netcheck --rm -i --restart=Never --image=busybox:1.37 -- \
+     wget -T 5 -qO- "http://${ip}:8080/health/live"
+   ```
+
+### Upgrades
+
+Each release deploys itself, as [above](#automatic-deployments). By hand, `bash scripts/deploy.sh deploy/overlays/adorsys v0.2.0` does the same.
+
+The migrations run before the new pod starts, and leave the running release working, as [the rules below](#database-roles-and-migrations) require. A change to the settings or the manifests alone takes effect once merged and deployed: run the **Deploy** workflow on `main` with the running release's tag, which rolls the pods. Kustomize leaves the ConfigMaps of earlier settings in place, which lets a rollback find them.
+
+### Rollback
+
+Deploy the previous release: run the **Deploy** workflow on `main` with its tag, or `bash scripts/deploy.sh deploy/overlays/adorsys v0.1.0`. If `main`'s settings have changed since in a way that release does not accept, run the workflow on the release's tag instead, with the manifests it shipped with.
+
+The database stays as it is: the previous release's migration job finds nothing to apply, since it knows only older migrations, and the release becomes ready on a database with migrations newer than itself, since it waits only for those it knows. Each release's migrations keep the previous release working. Never undo a released migration by hand.
+
+In a hurry, `kubectl -n status-list-portal rollout undo deployment/status-list-portal` brings back the server's previous pod template, settings included. The next deployment replaces it.
+
+### Rotating secrets
+
+Kubernetes updates the files of a mounted Secret, but the server reads them once, when it starts; the migration job reads them at each run. After changing a value in Secrets Manager:
+
+1. Let the External Secrets Operator copy it, which it does within the hour, or have it copy it now: `kubectl -n status-list-portal annotate externalsecret status-list-portal force-sync="$(date +%s)" --overwrite`, and the same for `status-list-portal-migrator` when it holds the value.
+2. Restart the server: `kubectl -n status-list-portal rollout restart deployment/status-list-portal`.
+
+Some values need more:
+
+- The session key: changing it signs everyone out.
+- The GitHub client secret: an OAuth app can have more than one. Generate a new one, deploy it, then delete the old one on GitHub.
+- The admin key: list the new key in the Status List Server's registry beside the old one, under a new `kid`. Then change the key in Secrets Manager and `APP_ADMIN_API__KEY_ID` in `settings.env`, merge the change, copy the key and deploy `main` with the running release's tag, which rolls the pods. Remove the old key from the registry once the new pod is ready.
+- A database password: change it on the role and in Secrets Manager together, then copy it and restart. Until the restart, the server keeps the connections it holds but cannot open new ones.
+
+### Operator commands
+
+The operators' commands run in the server's pod, with its settings and Secret, and log to stderr. `kubectl exec` runs `portal` itself, so the image needs no shell:
+
+```sh
+kubectl -n status-list-portal exec deployment/status-list-portal -- portal list-registrations
+kubectl -n status-list-portal exec deployment/status-list-portal -- portal approve-registration 42
+kubectl -n status-list-portal exec deployment/status-list-portal -- \
+  portal reject-registration 42 --reason "The key belongs to another organization."
+```
 
 ## Behind a proxy
 
@@ -158,7 +258,7 @@ The proxy must also time out slow clients: the server has no limit on how long r
 - `GET /health/live` answers while the process runs: use it as the startup and liveness probe.
 - `GET /health/ready` answers while the database does: use it as the readiness probe.
 
-The server listens at once, since the migration job runs before the rollout, as [below](#database-roles-and-migrations). The startup probe in the pod spec above gives it a minute before the liveness probe takes over.
+The server listens at once, since the migration job runs before the rollout, as [below](#database-roles-and-migrations). The startup probe in [`deploy/base/deployment.yaml`](../deploy/base/deployment.yaml) gives it a minute before the liveness probe takes over.
 
 The readiness probe does not wait on the database. In the background, a pool of one connection checks the database and its migration history every five seconds, and gives each check two seconds. The server starts unready, stays unready while a migration it knows of is pending, and becomes unready after two failed checks in a row, or when no check has finished for 15 seconds. Allow the database one more connection per replica for it.
 
@@ -168,29 +268,13 @@ Use separate database roles so a compromised server cannot change the schema or
 Diesel's migration history. The migration role owns portal tables; the server role
 has DML access only. Never mount the migration credential in the server Pod.
 
-Run `portal migrate` as a Kubernetes Job before rolling out `portal server`
-(for example, with Helm `pre-install` and `pre-upgrade` hooks). The job needs
+Run `portal migrate` before rolling out `portal server`: [`deploy/migrate`](../deploy/migrate)
+holds the Job, and [the runbook](#first-install) runs it. The job needs
 `APP_DATABASE__URL` or `APP_DATABASE__URL_FILE` and, optionally, `APP_ENV` (production by default),
-`APP_LOG_FORMAT`, and `APP_DATABASE__TLS_CA_FILE`. Always use the same migration
-role named in the default-privilege grants below. An advisory lock lets
-overlapping jobs apply each pending migration once.
-
-Give the Job its own environment rather than the server's: it reads no other secret, so
-only the migrator's database URL needs mounting.
-
-```yaml
-containers:
-  - name: migrate
-    image: status-list-portal
-    args: [migrate]
-    env:
-      - name: APP_DATABASE__URL_FILE
-        value: /run/secrets/portal-migrator/database-url
-    volumeMounts:
-      - name: migrator
-        mountPath: /run/secrets/portal-migrator
-        readOnly: true
-```
+`APP_LOG_FORMAT`, and `APP_DATABASE__TLS_CA_FILE`. It has its own environment rather than the
+server's: it reads no other secret, so its Secret holds the migrator's database URL alone.
+Always use the same migration role named in the default-privilege grants below. An advisory
+lock lets overlapping jobs apply each pending migration once.
 
 For a new database, provision both roles and run this SQL as the administrator
 before the first migration (substitute your database, role, and schema names):
@@ -281,4 +365,4 @@ Finishing a sign-in is limited per client network: an IPv4 address, or an IPv6 /
 
 ## Stopping
 
-On `SIGTERM`, the server stops taking connections and finishes the requests it is answering, which takes up to 30 seconds. It then sends the telemetry it still holds, for up to the longest export timeout: 10 seconds, unless `OTEL_EXPORTER_OTLP_TIMEOUT` says otherwise. Kubernetes kills a pod 30 seconds after `SIGTERM` by default, so the pod spec above gives it 45.
+On `SIGTERM`, the server stops taking connections and finishes the requests it is answering, which takes up to 30 seconds. It then sends the telemetry it still holds, for up to the longest export timeout: 10 seconds, unless `OTEL_EXPORTER_OTLP_TIMEOUT` says otherwise. Kubernetes kills a pod 30 seconds after it starts stopping it, by default. The server's pod in [`deploy/base`](../deploy/base/deployment.yaml) first waits 5 seconds in its `preStop` hook, while the edge stops sending it requests, and only then gets `SIGTERM`; its 45-second grace period covers the wait, the requests and the telemetry.

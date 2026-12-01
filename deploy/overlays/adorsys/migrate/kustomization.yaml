@@ -1,0 +1,21 @@
+# The migration job on the adorsys cluster. Delete the last Job, apply this and wait for it
+# before applying the server, as docs/deployment.md describes; scripts/deploy.sh does all of
+# it, with the release's image, and finds this directory by its name.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: status-list-portal
+resources:
+  - ../../../migrate
+  - external-secret.yaml
+components:
+  - ../common
+patches:
+  - target:
+      kind: Job
+      name: status-list-portal-migrate
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APP_DATABASE__TLS_CA_FILE
+          value: /run/secrets/portal/database-ca.pem

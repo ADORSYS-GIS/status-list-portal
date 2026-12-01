@@ -266,6 +266,34 @@ jobs:
           docker build --platform linux/arm64 --tag status-list-portal:arm64 .
           test "$(docker image inspect --format '{{.Architecture}}' status-list-portal:arm64)" = arm64
 
+  manifests:
+    name: Kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install KubeLinter
+        env:
+          KUBE_LINTER_VERSION: v0.8.3
+          KUBE_LINTER_SHA256: 1a6d8419b11971372971fdbc22682b684ebfb7cf1c39591662d1b6ca736c41df
+        run: |
+          dir="${RUNNER_TEMP}/kube-linter"
+          mkdir -p "$dir"
+          curl --silent --show-error --fail --location \
+            --retry 5 --retry-delay 5 --retry-connrefused \
+            --output "${dir}/kube-linter-linux.tar.gz" \
+            "https://github.com/stackrox/kube-linter/releases/download/${KUBE_LINTER_VERSION}/kube-linter-linux.tar.gz"
+          echo "${KUBE_LINTER_SHA256}  ${dir}/kube-linter-linux.tar.gz" | sha256sum --check --strict
+          tar -xzf "${dir}/kube-linter-linux.tar.gz" -C "$dir" kube-linter
+          echo "$dir" >> "$GITHUB_PATH"
+
+      # Builds with the runner's kubectl, as operators apply them.
+      - name: Build and lint the kustomizations
+        run: bash scripts/check-manifests.sh
+
   markdown:
     name: Markdown
     runs-on: ubuntu-latest

@@ -1,6 +1,7 @@
 # Status List Portal
 
 [![ci](https://github.com/ADORSYS-GIS/status-list-portal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ADORSYS-GIS/status-list-portal/actions/workflows/ci.yml?query=branch%3Amain)
+[![deploy](https://github.com/ADORSYS-GIS/status-list-portal/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/ADORSYS-GIS/status-list-portal/actions/workflows/deploy.yml?query=branch%3Amain)
 [![dependencies](https://deps.rs/repo/github/ADORSYS-GIS/status-list-portal/status.svg)](https://deps.rs/repo/github/ADORSYS-GIS/status-list-portal)
 [![License: MIT / Apache 2.0](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-blue.svg)](#license)
 
@@ -27,7 +28,7 @@ The frontend lives in `frontend/` and needs [Bun](https://bun.com). Its commands
 
 ## Deploy
 
-Releases publish a signed image as `ghcr.io/adorsys-gis/status-list-portal`; [docs/releasing.md](docs/releasing.md) shows how to cut a release and verify its image. `docker build --tag status-list-portal .` builds it locally, with the frontend. The [deployment guide](docs/deployment.md) covers the GitHub OAuth app, the admin API key, secrets, database roles, migrations and TLS, proxies, health checks and backtraces.
+Releases publish a signed image as `ghcr.io/adorsys-gis/status-list-portal`; [docs/releasing.md](docs/releasing.md) shows how to cut a release and verify its image. `docker build --tag status-list-portal .` builds it locally, with the frontend. The [deployment guide](docs/deployment.md) covers the GitHub OAuth app, the admin API key, secrets, database roles, migrations and TLS, proxies, health checks and backtraces, and it is the runbook for the Kubernetes manifests in [deploy/](deploy).
 
 ## Telemetry
 

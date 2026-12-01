@@ -346,3 +346,16 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes "$notes" "${flags[@]}"
+
+  # Once its notes name the image, which the deployment reads. A failed deployment leaves the
+  # release as it is: run the deploy workflow again with its tag.
+  deploy:
+    name: Deploy
+    needs: release
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: read

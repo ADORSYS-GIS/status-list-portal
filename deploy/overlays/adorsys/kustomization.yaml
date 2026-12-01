@@ -1,0 +1,21 @@
+# The portal on the adorsys EKS cluster, beside the `statuslist` release of the Status List
+# Server. Apply ./migrate first and wait for it, as docs/deployment.md describes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: status-list-portal
+resources:
+  - ../../base
+  - external-secrets.yaml
+  - ingress.yaml
+components:
+  - common
+configMapGenerator:
+  - name: status-list-portal
+    behavior: replace
+    envs:
+      - settings.env
+    options:
+      labels:
+        app.kubernetes.io/name: status-list-portal
+patches:
+  - path: admin-api-peer.yaml
