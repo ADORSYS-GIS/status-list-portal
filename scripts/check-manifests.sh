@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds every kustomization under deploy/ and lints what they render with kube-linter, as CI
 # does. Every container must run the portal's image, which scripts/deploy.sh replaces with
-# the release's digest: it refuses any other. Needs kubectl and kube-linter.
+# the release's digest: it refuses any other. .kube-linter.yaml adds a check of every object
+# against its kind's schema, which downloads the schemas. Needs kubectl and kube-linter.
 #
 #   bash scripts/check-manifests.sh
 set -euo pipefail
@@ -31,6 +32,6 @@ while IFS= read -r kustomization; do
     fi
 done < <(find "$DEPLOY_DIR" -name kustomization.yaml | sort)
 
-# The namespaces are applied on their own, outside the kustomizations.
-kube-linter lint "$rendered_dir" "$DEPLOY_DIR"/overlays/*/namespace.yaml
+# What an overlay's setup/ applies once, outside the kustomizations, is linted too.
+kube-linter lint --config .kube-linter.yaml "$rendered_dir" "$DEPLOY_DIR"/overlays/*/setup
 exit "$other_images"

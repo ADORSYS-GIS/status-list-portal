@@ -1,5 +1,8 @@
 # The portal on the adorsys EKS cluster, beside the `statuslist` release of the Status List
-# Server. Apply ./migrate first and wait for it, as docs/deployment.md describes.
+# Server. Only scripts/deploy.sh applies it, after ./migrate: the image here is a placeholder
+# that no release publishes, which the script replaces with the release's digest, so
+# `kubectl apply -k` would leave the rollout stuck. setup/ is applied once, before the first
+# install.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: status-list-portal
@@ -7,8 +10,6 @@ resources:
   - ../../base
   - external-secrets.yaml
   - ingress.yaml
-components:
-  - common
 configMapGenerator:
   - name: status-list-portal
     behavior: replace

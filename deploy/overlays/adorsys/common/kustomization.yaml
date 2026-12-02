@@ -1,6 +1,0 @@
-# What the server's kustomization and the migration job's share: where their secrets come
-# from. The release they run is not named here: scripts/deploy.sh takes it as an argument.
-apiVersion: kustomize.config.k8s.io/v1alpha1
-kind: Component
-resources:
-  - secret-store.yaml

@@ -290,7 +290,10 @@ jobs:
           tar -xzf "${dir}/kube-linter-linux.tar.gz" -C "$dir" kube-linter
           echo "$dir" >> "$GITHUB_PATH"
 
-      # Builds with the runner's kubectl, as operators apply them.
+      # The kubectl the deploy workflow applies them with.
+      - name: Install kubectl
+        run: bash scripts/install-kubectl.sh
+
       - name: Build and lint the kustomizations
         run: bash scripts/check-manifests.sh
 

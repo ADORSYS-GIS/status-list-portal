@@ -348,10 +348,15 @@ jobs:
             --title "$GITHUB_REF_NAME" --notes "$notes" "${flags[@]}"
 
   # Once its notes name the image, which the deployment reads. A failed deployment leaves the
-  # release as it is: run the deploy workflow again with its tag.
+  # release as it is: run the deploy workflow again with its tag. It runs while the repository
+  # variable DEPLOY_ADORSYS is `true`, which says the cluster can run the portal; without it,
+  # a release would fail at the AWS sign-in or on a server that cannot start. A prerelease is
+  # deployed by hand only: its migrations would reach the live database, where no later fix
+  # to them could follow.
   deploy:
     name: Deploy
-    needs: release
+    needs: [version, release]
+    if: vars.DEPLOY_ADORSYS == 'true' && needs.version.outputs.prerelease != 'true'
     uses: ./.github/workflows/deploy.yml
     with:
       tag: ${{ github.ref_name }}

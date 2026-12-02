@@ -50,11 +50,18 @@ jobs:
       attestations: read
     steps:
       # The manifests come from the ref the workflow runs on: main, or the release's tag.
-      # Anything else would deploy manifests no one merged.
+      # Anything else would deploy manifests no one merged, and another release's tag would
+      # run this release with that one's manifests.
       - name: Check the ref
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ] && [[ "$GITHUB_REF" != refs/tags/v* ]]; then
             echo "::error::Deploy from main or a release tag, not ${GITHUB_REF}."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "::error::This runs on the tag ${GITHUB_REF_NAME}: deploy ${GITHUB_REF_NAME}, or run it on main or on ${TAG}."
             exit 1
           fi
 
@@ -72,6 +79,9 @@ jobs:
             exit 1
           fi
           echo "origin=${origin}" >> "$GITHUB_OUTPUT"
+
+      - name: Install kubectl
+        run: bash scripts/install-kubectl.sh
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -106,4 +116,5 @@ jobs:
         run: |
           kubectl --namespace "$NAMESPACE" get job,deployment,pods -o wide || true
           kubectl --namespace "$NAMESPACE" get events --sort-by=.lastTimestamp || true
-          kubectl --namespace "$NAMESPACE" logs deployment/status-list-portal --tail=100 || true
+          kubectl --namespace "$NAMESPACE" logs --selector app.kubernetes.io/component=server \
+            --prefix --tail=100 || true

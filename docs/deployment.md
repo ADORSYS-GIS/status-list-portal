@@ -84,7 +84,7 @@ A setting given both ways, or a file that is missing or empty, stops the server 
 
 - [`deploy/base`](../deploy/base): the server's Deployment, Service and PodDisruptionBudget, its settings and its NetworkPolicies. Any cluster can use it through an overlay.
 - [`deploy/migrate`](../deploy/migrate): the migration Job alone. A Job cannot be changed once created, and Kustomize has no hooks, so it is applied and awaited before each rollout.
-- [`deploy/overlays/adorsys`](../deploy/overlays/adorsys) and its `migrate/`: the adorsys cluster, beside the `statuslist` release of the Status List Server. Their `common/` component holds the secret store they share.
+- [`deploy/overlays/adorsys`](../deploy/overlays/adorsys) and its `migrate/`: the adorsys cluster, beside the `statuslist` release of the Status List Server. Its `setup/` holds what is applied once, by hand: the namespace and the secret store.
 
 An overlay sets the namespace, the settings, the Secrets and the route from the edge, and keeps its overlay of `deploy/migrate` in its `migrate/` directory, where `scripts/deploy.sh` looks for it. No overlay names the image: `scripts/deploy.sh` takes a release's tag, reads the digest from the release's notes, verifies it with [`scripts/verify-image.sh`](releasing.md#verifying-an-image), and applies the manifests with that digest in place of the image. It refuses manifests that run any other image. Its `settings.env` replaces the base's examples, and [`.env.template`](../.env.template) describes each setting. A change to the settings gives their ConfigMap a new name, which rolls the server's pods.
 
@@ -101,13 +101,13 @@ Each workload mounts a Secret of its own at `/run/secrets/portal`, with only the
 
 The server connects with the server's role, the migration job with the migration role. With `APP_DATABASE__TLS_CA_FILE=/run/secrets/portal/database-ca.pem`, as the adorsys overlay sets it, each Secret also holds the database's CA as `database-ca.pem`.
 
-The adorsys overlay makes the Secrets with the External Secrets Operator, from AWS Secrets Manager in `eu-central-1`. Each value is a secret of its own there, in plain text, named `status-list-portal/` followed by `database-url`, `migrator-database-url`, `database-ca`, `session-key`, `github-client-secret` or `admin-key`. The operator reads them with its own AWS identity, as it does for the Status List Server.
+The adorsys overlay makes the Secrets with the External Secrets Operator, from AWS Secrets Manager in `eu-central-1`. Each value is a secret of its own there, in plain text, named `status-list-portal/` followed by `database-url`, `migrator-database-url`, `database-ca`, `session-key`, `github-client-secret` or `admin-key`. The operator reads them through the secret store in `setup/`, with an IAM role of the portal's own that may read these secrets and no others. Deployments do not apply the store, and may not create one, since a store without credentials of its own reads with the operator's AWS identity, which reads other releases' secrets too.
 
 ### The network
 
 The NetworkPolicies allow only this:
 
-- The edge reaches the server's port, and nothing reaches the migration job. The base admits an upstream ingress-nginx install: namespace `ingress-nginx`, pods labelled `app.kubernetes.io/name: ingress-nginx`. An overlay whose edge differs patches the `status-list-portal-server` policy.
+- The edge reaches the server's port, and nothing reaches the migration job. The base admits the controller of an upstream ingress-nginx install: namespace `ingress-nginx`, pods labelled `app.kubernetes.io/name: ingress-nginx` and `app.kubernetes.io/component: controller`. An overlay whose edge differs patches the `status-list-portal-server` policy.
 - Every pod reaches DNS in `kube-system`, and Postgres on port 5432 wherever it runs.
 - The server reaches the admin API on port 8002: in any namespace in the base, and only on the pods of `statuslist` in the adorsys overlay.
 - Outside the cluster, the server reaches GitHub on port 443. Private and link-local addresses are left out, the cloud's metadata service with them.
@@ -124,10 +124,12 @@ The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's p
 
 ### First install
 
-On the adorsys cluster, create the namespace once, set up the [automatic deployments](#automatic-deployments), and deploy the latest release, such as `v0.1.0`, by running the **Deploy** workflow with its tag, or from a checkout:
+On the adorsys cluster, apply `setup/` once and name the secrets' IAM role on its ServiceAccount, set up the [automatic deployments](#automatic-deployments), and deploy the latest release, such as `v0.1.0`, by running the **Deploy** workflow with its tag, or from a checkout:
 
 ```sh
-kubectl apply -f deploy/overlays/adorsys/namespace.yaml
+kubectl apply -f deploy/overlays/adorsys/setup/
+kubectl -n status-list-portal annotate serviceaccount status-list-portal-secrets \
+  eks.amazonaws.com/role-arn=<the secrets role's ARN>
 bash scripts/deploy.sh deploy/overlays/adorsys v0.1.0
 ```
 
@@ -175,18 +177,37 @@ If the database's certificate needs a CA of its own, add `--from-file=database-c
 3. `kubectl kustomize portal/migrate`, with the digest in place of the image, goes to `kubectl apply -f -`, which starts the new one.
 4. `kubectl -n portal wait --for=condition=complete job/status-list-portal-migrate --timeout=11m` waits for it to complete. The job tries three times and gives up after 10 minutes; if it fails, `kubectl -n portal logs job/status-list-portal-migrate` shows why, and the server must stay as it is. The script stops as soon as the job fails, where `wait` waits for its timeout.
 5. `kubectl kustomize portal`, with the digest in place of the image, goes to `kubectl apply -f -`, which applies the server and its settings.
-6. `kubectl -n portal rollout status deployment/status-list-portal` waits for the new pod to be ready.
+6. It deletes the portal's NetworkPolicies that neither kustomization has any more: `kubectl apply` never deletes, and such a policy would go on allowing what it allowed. Other objects that leave the manifests need deleting by hand.
+7. `kubectl -n portal rollout status deployment/status-list-portal` waits for the new pod to be ready.
+
+On a local cluster, such as kind, an image of your own build takes the place of a release's. Add it to both kustomizations, and load it into the cluster:
+
+```yaml
+images:
+  - name: ghcr.io/adorsys-gis/status-list-portal
+    newName: status-list-portal
+    newTag: dev
+```
+
+```sh
+docker build -t status-list-portal:dev .
+kind load docker-image status-list-portal:dev
+```
+
+Then take steps 2 to 7 by hand, with `kubectl apply -k portal/migrate` and `kubectl apply -k portal` in steps 3 and 5.
 
 ### Automatic deployments
 
-The release workflow ends with the [deploy workflow](../.github/workflows/deploy.yml), which deploys each release, prereleases included, to the adorsys cluster: it runs `scripts/deploy.sh` on the manifests of the release's tag, then checks `/health/ready` through the edge. Run the **Deploy** workflow from the Actions tab to deploy a release again: on `main`, with `main`'s manifests, or on a release's tag, with that release's. It refuses any other branch.
+The release workflow ends with the [deploy workflow](../.github/workflows/deploy.yml), which deploys each release to the adorsys cluster: it runs `scripts/deploy.sh` on the manifests of the release's tag, then checks `/health/ready` through the edge. It does so while the repository variable `DEPLOY_ADORSYS` is `true`, which says the cluster can run the portal, and never for a prerelease: a candidate's migrations would reach the live database, where a later fix to them could not follow. Run the **Deploy** workflow from the Actions tab to deploy a release again, or a prerelease: on `main`, with `main`'s manifests, or on that release's tag, with its own. It refuses any other branch, and another release's tag.
 
 It needs, once:
 
 - An IAM role that trusts GitHub's OIDC provider for the subject `repo:ADORSYS-GIS/status-list-portal:environment:adorsys` alone, so that only the deploy job may assume it, and that may call `eks:DescribeCluster` on the cluster.
-- An EKS access entry for the role, bound in the `status-list-portal` namespace, and nowhere else, to a role that may manage what the overlay applies: Deployments, Jobs, Services, ConfigMaps, ServiceAccounts, PodDisruptionBudgets, NetworkPolicies, Ingresses, ExternalSecrets and SecretStores, and read pods, their logs and events.
-- A GitHub environment named `adorsys`, with the role's ARN as its secret `AWS_DEPLOY_ROLE_ARN`, and deployments allowed from `main` and `v*` tags only. Required reviewers on the environment make each deployment wait for one of them to approve it.
-- The namespace, created as [First install](#first-install) shows.
+- An EKS access entry for the role, bound in the `status-list-portal` namespace, and nowhere else, to a role that may manage what the overlay applies: Deployments, Jobs, Services, ConfigMaps, ServiceAccounts, PodDisruptionBudgets, NetworkPolicies, Ingresses and ExternalSecrets, and read pods, their logs and events. Not SecretStores: see [The Secrets](#the-secrets).
+- An IAM role for the secret store that may read the `status-list-portal/*` secrets alone, and that trusts the cluster's OIDC provider for the ServiceAccount `status-list-portal-secrets` in `status-list-portal` alone.
+- `setup/` applied, and the secrets role named on its ServiceAccount, as [First install](#first-install) shows.
+- A GitHub environment named `adorsys`, with the deploy role's ARN as its secret `AWS_DEPLOY_ROLE_ARN`, and deployments allowed from `main` and `v*` tags only. Required reviewers on the environment make each deployment wait for one of them to approve it.
+- The repository variable `DEPLOY_ADORSYS` set to `true`, once the cluster holds what the server needs to start.
 
 A failed deployment leaves the release published, and the running release in place, unless only the edge check failed: the new pod is then ready, and the edge is what to look at. Run the **Deploy** workflow again with the release's tag once the cause is fixed.
 
@@ -195,7 +216,17 @@ A failed deployment leaves the release published, and the running release in pla
 1. `kubectl -n status-list-portal get job,deployment` shows the migration job `Complete` and the deployment ready.
 2. `curl --fail https://<portal host>/health/ready` answers 200 through the edge.
 3. `kubectl -n status-list-portal logs deployment/status-list-portal` shows that the server is listening, with no warning about `APP_SERVER__TRUSTED_PROXIES`.
-4. From another namespace, the server's pod cannot be reached, so this `wget` fails:
+4. The server reaches the admin API: from a container added to its pod, under the pod's own NetworkPolicies, this prints an HTTP status, such as `401`, and not `000`. The container stays in the pod's status until the pod is replaced.
+
+   ```sh
+   pod=$(kubectl -n status-list-portal get pod -l app.kubernetes.io/component=server \
+     -o jsonpath='{.items[0].metadata.name}')
+   kubectl -n status-list-portal debug "$pod" --profile=restricted --image=curlimages/curl:8.17.0 \
+     -i --quiet -- curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}\n' \
+     http://statuslist-status-list-server-internal-service.statuslist.svc:8002/
+   ```
+
+5. From another namespace, the server's pod cannot be reached, so this `wget` fails:
 
    ```sh
    ip=$(kubectl -n status-list-portal get pod -l app.kubernetes.io/component=server \
@@ -206,7 +237,7 @@ A failed deployment leaves the release published, and the running release in pla
 
 ### Upgrades
 
-Each release deploys itself, as [above](#automatic-deployments). By hand, `bash scripts/deploy.sh deploy/overlays/adorsys v0.2.0` does the same.
+Each release but a prerelease deploys itself, as [above](#automatic-deployments). By hand, `bash scripts/deploy.sh deploy/overlays/adorsys v0.2.0` does the same.
 
 The migrations run before the new pod starts, and leave the running release working, as [the rules below](#database-roles-and-migrations) require. A change to the settings or the manifests alone takes effect once merged and deployed: run the **Deploy** workflow on `main` with the running release's tag, which rolls the pods. Kustomize leaves the ConfigMaps of earlier settings in place, which lets a rollback find them.
 
@@ -214,7 +245,7 @@ The migrations run before the new pod starts, and leave the running release work
 
 Deploy the previous release: run the **Deploy** workflow on `main` with its tag, or `bash scripts/deploy.sh deploy/overlays/adorsys v0.1.0`. If `main`'s settings have changed since in a way that release does not accept, run the workflow on the release's tag instead, with the manifests it shipped with.
 
-The database stays as it is: the previous release's migration job finds nothing to apply, since it knows only older migrations, and the release becomes ready on a database with migrations newer than itself, since it waits only for those it knows. Each release's migrations keep the previous release working. Never undo a released migration by hand.
+The database stays as it is: the previous release's migration job finds nothing to apply, since it knows only older migrations, and the release becomes ready on a database with migrations newer than itself, since it waits only for those it knows. Each release's migrations keep the previous release working, and only that one: a release further back runs on migrations it was never checked against, so read the migrations in between before deploying it. Never undo a released migration by hand.
 
 In a hurry, `kubectl -n status-list-portal rollout undo deployment/status-list-portal` brings back the server's previous pod template, settings included. The next deployment replaces it.
 
@@ -332,7 +363,7 @@ During a rolling update, the old release runs against the new schema, so each re
 - Add before you use: a new column is nullable or has a default, and a new table is used only by code released with it or after.
 - Remove after you stop using: drop a column or a table one release after the code that used it.
 - Rename in steps: add the new name, use both, then drop the old one.
-- Never change a migration that was released; add another.
+- Never change a migration once a tag holds it, a prerelease's included; add another. Diesel records only which migrations ran, so a database that ran one never sees a change to it.
 
 Back the database up. It holds the developers' accounts, which version of the terms each accepted, and when, and the registrations that wait for approval.
 

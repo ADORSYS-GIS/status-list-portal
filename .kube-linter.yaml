@@ -1,0 +1,18 @@
+# kube-linter's checks for scripts/check-manifests.sh. kubectl kustomize renders fields it does
+# not know as they are, so a misspelled field or a wrong apiVersion would otherwise only fail on
+# the cluster. The schemas are those of the cluster's Kubernetes version, and of the External
+# Secrets Operator's kinds, at a fixed revision of the catalogue.
+customChecks:
+  - name: schema
+    description: Every object matches the schema of its kind, with no field it does not define.
+    remediation: Correct the field or the apiVersion the schema refuses.
+    scope:
+      objectKinds: [Any]
+    template: kubeconform
+    params:
+      kubernetesVersion: 1.37.0
+      strict: true
+      ignoreMissingSchemas: false
+      schemaLocations:
+        - default
+        - https://raw.githubusercontent.com/datreeio/CRDs-catalog/a156431e79b70bc42c4a280a90abc1d5f1045e69/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json

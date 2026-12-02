@@ -16,8 +16,9 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     # The edge only: a client that connects directly bypasses its timeouts, and every
-    # address in APP_SERVER__TRUSTED_PROXIES can name any client. These are the peers of an
-    # upstream ingress-nginx install; an overlay patches in its own edge.
+    # address in APP_SERVER__TRUSTED_PROXIES can name any client. These are the controller's
+    # pods in an upstream ingress-nginx install, not its other pods such as the admission
+    # webhook's jobs; an overlay patches in its own edge.
     - from:
         - namespaceSelector:
             matchLabels:
@@ -25,6 +26,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: ingress-nginx
+              app.kubernetes.io/component: controller
       ports:
         - port: http
           protocol: TCP

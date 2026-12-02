@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploys a release of the portal with kubectl: verifies the image the release published, runs
 # the migration job with it and waits for it, then applies the server and waits for its
-# rollout. Stops at the first failure, with the job's log. The overlay holds the server's
+# rollout. Removes the portal's NetworkPolicies that the manifests no longer have. Stops at
+# the first failure, with the job's log. The overlay holds the server's
 # kustomization, and the migration job's in its migrate/ directory. The deploy workflow runs
 # this for each release; docs/deployment.md describes the steps one by one. Needs kubectl,
 # and cosign and gh as scripts/verify-image.sh does.
@@ -119,4 +120,18 @@ done
 
 echo "Rolling out ${tag}"
 "${kubectl[@]}" apply --filename "$server_manifests"
+
+# kubectl apply never deletes, so a NetworkPolicy that leaves the manifests would go on allowing
+# what it allowed. Other kinds stay, such as the ConfigMaps of earlier settings, which a
+# rollback finds.
+wanted=$(kubectl create --dry-run=client --output name \
+    --filename "$migrate_manifests" --filename "$server_manifests" | grep '^networkpolicy\.' || true)
+stale=$("${kubectl[@]}" get networkpolicy --selector app.kubernetes.io/name=status-list-portal \
+    --output name | grep -vxF -f <(printf '%s\n' "$wanted") || true)
+while IFS= read -r policy; do
+    if [ -n "$policy" ]; then
+        "${kubectl[@]}" delete "$policy"
+    fi
+done <<< "$stale"
+
 "${kubectl[@]}" rollout status "deployment/${DEPLOYMENT}" --timeout "$ROLLOUT_TIMEOUT"
