@@ -103,13 +103,25 @@ jobs:
         run: bash scripts/deploy.sh "$OVERLAY" "$TAG"
 
       # Ready in the cluster is not yet reachable: this goes through the edge, as browsers do.
+      # Only the portal's own answer counts, since a redirect or an error page from the edge
+      # would pass a check of the status alone.
       - name: Check the portal through the edge
         env:
           ORIGIN: ${{ steps.origin.outputs.origin }}
+          ATTEMPTS: 10
+          DELAY_SECONDS: 6
         run: |
-          curl --silent --show-error --fail --max-time 10 \
-            --retry 10 --retry-delay 6 --retry-all-errors \
-            --output /dev/null "${ORIGIN}/health/ready"
+          for attempt in $(seq "$ATTEMPTS"); do
+            status=$(curl --silent --show-error --max-time 10 --output "${RUNNER_TEMP}/ready.json" \
+              --write-out '%{http_code}' "${ORIGIN}/health/ready" || true)
+            if [ "$status" = 200 ] && jq -e '.status == "ok"' "${RUNNER_TEMP}/ready.json" > /dev/null 2>&1; then
+              exit 0
+            fi
+            echo "Attempt ${attempt}: HTTP ${status:-none} from ${ORIGIN}/health/ready"
+            sleep "$DELAY_SECONDS"
+          done
+          echo "::error::${ORIGIN}/health/ready did not answer 200 with the status ok."
+          exit 1
 
       - name: Show the deployment's state
         if: failure()

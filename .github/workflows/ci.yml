@@ -398,3 +398,7 @@ jobs:
       # verify-image.sh stands between a digest and the cluster.
       - name: Check that verify-image.sh refuses what it should
         run: bash scripts/verify-image-selftest.sh
+
+      # deploy.sh deletes NetworkPolicies, which keep the pods apart.
+      - name: Check that deploy.sh removes only stale NetworkPolicies
+        run: bash scripts/deploy-selftest.sh

@@ -11,7 +11,9 @@ spec:
     app.kubernetes.io/name: status-list-portal
     app.kubernetes.io/component: server
   ports:
+    # The container's own port: the VPC CNI enforces NetworkPolicies only where a Service's
+    # port and its pods' port are the same.
     - name: http
-      port: 80
+      port: 8080
       targetPort: http
       protocol: TCP

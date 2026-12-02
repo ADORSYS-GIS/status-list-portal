@@ -123,15 +123,22 @@ echo "Rolling out ${tag}"
 
 # kubectl apply never deletes, so a NetworkPolicy that leaves the manifests would go on allowing
 # what it allowed. Other kinds stay, such as the ConfigMaps of earlier settings, which a
-# rollback finds.
-wanted=$(kubectl create --dry-run=client --output name \
-    --filename "$migrate_manifests" --filename "$server_manifests" | grep '^networkpolicy\.' || true)
-stale=$("${kubectl[@]}" get networkpolicy --selector app.kubernetes.io/name=status-list-portal \
-    --output name | grep -vxF -f <(printf '%s\n' "$wanted") || true)
-while IFS= read -r policy; do
-    if [ -n "$policy" ]; then
-        "${kubectl[@]}" delete "$policy"
-    fi
-done <<< "$stale"
+# rollback finds. A short list of wanted policies would delete policies still in use, so a
+# kubectl that fails stops the script here, and manifests that list none delete none.
+rendered=$(kubectl create --dry-run=client --output name \
+    --filename "$migrate_manifests" --filename "$server_manifests")
+live=$("${kubectl[@]}" get networkpolicy --selector app.kubernetes.io/name=status-list-portal \
+    --output name)
+wanted=$(grep '^networkpolicy\.' <<< "$rendered" || true)
+if [ -z "$wanted" ]; then
+    echo "The manifests have no NetworkPolicy, so none is removed."
+else
+    stale=$(grep -vxF -f <(printf '%s\n' "$wanted") <<< "$live" || true)
+    while IFS= read -r policy; do
+        if [ -n "$policy" ]; then
+            "${kubectl[@]}" delete "$policy"
+        fi
+    done <<< "$stale"
+fi
 
 "${kubectl[@]}" rollout status "deployment/${DEPLOYMENT}" --timeout "$ROLLOUT_TIMEOUT"

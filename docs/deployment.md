@@ -214,7 +214,7 @@ A failed deployment leaves the release published, and the running release in pla
 ### Verification
 
 1. `kubectl -n status-list-portal get job,deployment` shows the migration job `Complete` and the deployment ready.
-2. `curl --fail https://<portal host>/health/ready` answers 200 through the edge.
+2. `curl https://<portal host>/health/ready` answers 200 with `{"status":"ok"}` through the edge.
 3. `kubectl -n status-list-portal logs deployment/status-list-portal` shows that the server is listening, with no warning about `APP_SERVER__TRUSTED_PROXIES`.
 4. The server reaches the admin API: from a container added to its pod, under the pod's own NetworkPolicies, this prints an HTTP status, such as `401`, and not `000`. The container stays in the pod's status until the pod is replaced.
 
