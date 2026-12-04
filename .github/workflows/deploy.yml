@@ -1,0 +1,134 @@
+# Deploys a release of the portal to the adorsys cluster with scripts/deploy.sh, which verifies
+# the release's image before it applies anything. The release workflow calls it for each
+# release it publishes; run it from the Actions tab to deploy a release again, such as the
+# previous one to roll back. docs/deployment.md describes the setup it needs.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag, such as v0.2.0.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to deploy, such as v0.2.0
+        required: true
+        type: string
+
+# A job-level permissions block replaces this rather than adding to it.
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+  CLUSTER_NAME: datev-wallet-cluster
+  OVERLAY: deploy/overlays/adorsys
+  NAMESPACE: status-list-portal
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment's protection rules decide who may deploy and from which refs, and the
+    # AWS role trusts only this environment's token, so no other job can reach the cluster.
+    environment:
+      name: adorsys
+      url: ${{ steps.origin.outputs.origin }}
+    # A release's deployment and one started by hand wait for each other, never overlap.
+    concurrency:
+      group: deploy-adorsys
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Exchanged for the AWS role's credentials.
+      id-token: write
+      # Read by gh attestation verify.
+      attestations: read
+    steps:
+      # The manifests come from the ref the workflow runs on: main, or the release's tag.
+      # Anything else would deploy manifests no one merged, and another release's tag would
+      # run this release with that one's manifests.
+      - name: Check the ref
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ] && [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::Deploy from main or a release tag, not ${GITHUB_REF}."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "::error::This runs on the tag ${GITHUB_REF_NAME}: deploy ${GITHUB_REF_NAME}, or run it on main or on ${TAG}."
+            exit 1
+          fi
+
+      - name: Fetch Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the portal's address
+        id: origin
+        run: |
+          origin=$(sed -n 's/^APP_SERVER__ORIGIN=//p' "${OVERLAY}/settings.env")
+          if [[ ! "$origin" =~ ^https://[^/]+$ ]]; then
+            echo "::error::${OVERLAY}/settings.env sets no APP_SERVER__ORIGIN such as https://portal.example.com."
+            exit 1
+          fi
+          echo "origin=${origin}" >> "$GITHUB_OUTPUT"
+
+      - name: Install kubectl
+        run: bash scripts/install-kubectl.sh
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: status-list-portal-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Connect to the cluster
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Deploy the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bash scripts/deploy.sh "$OVERLAY" "$TAG"
+
+      # Ready in the cluster is not yet reachable: this goes through the edge, as browsers do.
+      # Only the portal's own answer counts, since a redirect or an error page from the edge
+      # would pass a check of the status alone.
+      - name: Check the portal through the edge
+        env:
+          ORIGIN: ${{ steps.origin.outputs.origin }}
+          ATTEMPTS: 10
+          DELAY_SECONDS: 6
+        run: |
+          for attempt in $(seq "$ATTEMPTS"); do
+            # A transfer cut short can still carry the status and a body that parses.
+            if status=$(curl --silent --show-error --max-time 10 --output "${RUNNER_TEMP}/ready.json" \
+                --write-out '%{http_code}' "${ORIGIN}/health/ready") \
+              && [ "$status" = 200 ] \
+              && jq -e '.status == "ok"' "${RUNNER_TEMP}/ready.json" > /dev/null 2>&1; then
+              exit 0
+            fi
+            echo "Attempt ${attempt}: HTTP ${status:-none} from ${ORIGIN}/health/ready"
+            sleep "$DELAY_SECONDS"
+          done
+          echo "::error::${ORIGIN}/health/ready did not answer 200 with the status ok."
+          exit 1
+
+      - name: Show the deployment's state
+        if: failure()
+        run: |
+          kubectl --namespace "$NAMESPACE" get job,deployment,pods -o wide || true
+          kubectl --namespace "$NAMESPACE" get events --sort-by=.lastTimestamp || true
+          kubectl --namespace "$NAMESPACE" logs --selector app.kubernetes.io/component=server \
+            --prefix --tail=100 || true

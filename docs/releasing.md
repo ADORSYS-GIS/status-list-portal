@@ -30,7 +30,8 @@ The [release workflow](../.github/workflows/release.yml):
 4. on an amd64 and an arm64 runner, pulls the digest without credentials and runs the CI image checks on it;
 5. refuses the digest if `X.Y.Z` names another image already, then signs it with cosign, keyless, attests its build provenance with GitHub's artifact attestations, and verifies both;
 6. tags the digest `X.Y.Z` and `X.Y`;
-7. creates the GitHub release, with the changelog entry and the digest in its notes.
+7. creates the GitHub release, with the changelog entry and the digest in its notes;
+8. deploys the release to the adorsys cluster, unless it is a prerelease, as [Automatic deployments](deployment.md#automatic-deployments) describes.
 
 Nothing is signed until every check passes, so a signature means the image passed them, and a run that fails before signing leaves only unsigned digests behind. Re-running all of a run's jobs never moves `X.Y.Z` to another build.
 
@@ -67,7 +68,9 @@ ${image}@${digest}"
 
 For a prerelease, such as `v0.2.0-rc.1`, use its version and tag (`0.2.0-rc.1`, `v0.2.0-rc.1`) and add `--prerelease`, as the workflow does.
 
-Once the release exists, leave its tag alone and release a new version instead. To roll a deployment back, deploy the previous release's digest: every release keeps its own.
+A release created by hand is not deployed: run the **Deploy** workflow with its tag, as [Automatic deployments](deployment.md#automatic-deployments) describes.
+
+Once the release exists, leave its tag alone and release a new version instead. To roll a deployment back, deploy the previous release, as [Rollback](deployment.md#rollback) shows: every release keeps its own digest.
 
 ## Verifying an image
 

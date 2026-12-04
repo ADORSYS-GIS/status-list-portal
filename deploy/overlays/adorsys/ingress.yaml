@@ -1,0 +1,31 @@
+# The portal's hostname on the cluster's shared nginx class, with a certificate from
+# cert-manager, as `statuslist` has it today. If the edge moves to Envoy Gateway,
+# an HTTPRoute replaces this file and the edge's peer changes in the server's NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: status-list-portal
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - statuslist-portal.eudi-adorsys.com
+      secretName: status-list-portal-tls
+  rules:
+    - host: statuslist-portal.eudi-adorsys.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: status-list-portal
+                port:
+                  name: http

@@ -1,0 +1,11 @@
+# The migration job, apart from the server: a Job cannot be changed once created, and
+# Kustomize has no hooks to run it before a rollout. Before each rollout, delete the last
+# Job, apply this kustomization (or an overlay of it, in the server overlay's migrate/
+# directory) and wait for the Job to complete, as scripts/deploy.sh does.
+# docs/deployment.md has the steps.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - service-account.yaml
+  - job.yaml
+  - network-policy.yaml

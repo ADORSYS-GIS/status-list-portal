@@ -1,0 +1,97 @@
+# What the server may connect to, and what may connect to it.
+# The database and the admin API have policies of their own, so that an overlay narrows
+# their peers with a patch of one rule. Probes from the kubelet are not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-list-portal-server
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # The edge only: a client that connects directly bypasses its timeouts, and every
+    # address in APP_SERVER__TRUSTED_PROXIES can name any client. These are the controller's
+    # pods in an upstream ingress-nginx install, not its other pods such as the admission
+    # webhook's jobs; an overlay patches in its own edge.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+              app.kubernetes.io/component: controller
+      ports:
+        - port: http
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # GitHub, which signs developers in, outside the cluster. The private and link-local
+    # ranges are left out, the cloud's metadata service with them.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+        - ipBlock:
+            cidr: ::/0
+            except: ['fc00::/7', 'fe80::/10']
+      ports:
+        - port: 443
+          protocol: TCP
+---
+# Postgres, wherever it runs: in the cluster or a managed service in the cloud's network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-list-portal-database
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+---
+# The Status List Server's admin API, in any namespace until an overlay names it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-list-portal-admin-api
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - port: 8002
+          protocol: TCP
