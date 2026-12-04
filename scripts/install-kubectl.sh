@@ -7,6 +7,8 @@
 #   bash scripts/install-kubectl.sh
 set -euo pipefail
 
+# Follows the cluster's Kubernetes version, as kubernetesVersion in .kube-linter.yaml does:
+# upgrade them together.
 readonly KUBECTL_VERSION=v1.37.3
 readonly KUBECTL_SHA256=9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
 
