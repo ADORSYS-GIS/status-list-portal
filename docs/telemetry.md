@@ -68,6 +68,18 @@ When logs are exported, the lines `RUST_LOG` lets through go to the OTLP endpoin
 
 Telemetry never carries query strings, which hold the code and state of a GitHub sign-in, cookies, tokens, email addresses, GitHub logins or IP addresses. Log lines name accounts by the portal's internal user id. This holds at the default `RUST_LOG=info`, and for exported logs at any level. Below `INFO`, libraries write their own lines to stdout, and some carry the values they handle: at `DEBUG`, the database client logs each query's parameters, a sign-in's login, name and email address among them. Where stdout is collected, turn on debug for the portal alone, such as `RUST_LOG=info,status_list_portal=debug`. Spans carry the request path, which can hold an issuer's id, and the client's user agent, each cut at 256 bytes. Error messages are logged as they are, without the URLs of the admin API's requests, whose queries name an issuer's owner.
 
+## Alerts
+
+On the adorsys cluster, the portal sends its telemetry to the cluster's OpenTelemetry Collector, which forwards the metrics to Prometheus's OTLP receiver, and the rules in [`deploy/overlays/adorsys/alerts.yaml`](../deploy/overlays/adorsys/alerts.yaml) alert on them. They find the portal's series by `job="status-list/status-list-portal"`, the service's namespace and name, and work on any Prometheus that keeps its default translation of the names. Each alert but the first counts the events of the last 15 minutes. The series of failed sign-ins, of refusals for a full sandbox and of refused sign-ins start at zero when the portal starts: Prometheus would see no increase in a series that first appears with a count of one.
+
+| Alert | Severity | Fires when | What to do |
+| --- | --- | --- | --- |
+| `PortalMetricsMissing` | warning | Prometheus has received no metrics from the portal for 15 minutes. The other alerts cannot fire meanwhile. | Check that the server runs, that `OTEL_EXPORTER_OTLP_ENDPOINT` names the Collector, that `OTEL_RESOURCE_ATTRIBUTES` still sets `service.namespace=status-list`, which the rules' `job` depends on, and that the Collector forwards metrics to Prometheus. |
+| `PortalSignInsFailing` | critical | Two sign-ins failed within 15 minutes: `failed` in `portal.sign_ins`. | The server's error log says why: GitHub or the database could not be reached, or GitHub refused the OAuth app, such as for a client secret it no longer accepts. |
+| `PortalAdminApiErrors` | critical | Three calls to the admin API failed with the same `error.type` within 15 minutes. Registrations, renewals and key changes fail meanwhile. | For `401` or `403`, the admin API refuses the portal's key: compare `APP_ADMIN_API__*` with the portal's entry in the Status List Server's registry. For a server error, `connect` or `timeout`, the admin API is down or out of reach. |
+| `PortalSandboxFull` | warning | A registration or renewal found no room among the sandbox's active issuers: `active_issuers` in `portal.sandbox.refusals`. | Raise `APP_SANDBOX__MAX_ACTIVE_ISSUERS` if the Status List Server can take more issuers, or wait for issuers to expire. |
+| `PortalSignInsRateLimited` | warning | The sign-in rate limit refused more than ten sign-ins within 15 minutes. | Either a few networks sign in over and over, or the portal does not trust the proxy in front of it, so every client shares the proxy's limit: check `APP_SERVER__TRUSTED_PROXIES`, as [Behind a proxy](deployment.md#behind-a-proxy) describes. |
+
 ## Trying it locally
 
 ```sh

@@ -17,7 +17,7 @@ use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use time::{Duration, OffsetDateTime};
 
 use crate::config::{RateLimit, RateLimits};
-use crate::metrics::Metrics;
+use crate::metrics::{Metrics, SIGN_IN_ACTION};
 use crate::schema::rate_limit_buckets;
 use crate::util::errors::{self, AppResult, BoxedAppError};
 use bucket::Bucket;
@@ -103,7 +103,7 @@ impl RateLimiter {
     pub fn check_sign_in(&self, client: IpAddr) -> Result<(), Duration> {
         self.sign_ins
             .take(client, OffsetDateTime::now_utc())
-            .inspect_err(|_| self.metrics.rate_limited("sign_in"))
+            .inspect_err(|_| self.metrics.rate_limited(SIGN_IN_ACTION))
     }
 
     fn refuse(

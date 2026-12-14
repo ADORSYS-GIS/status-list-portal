@@ -75,6 +75,28 @@ spec:
         - port: 5432
           protocol: TCP
 ---
+# Where the server sends telemetry over OTLP/HTTP: a collector's port, in any namespace; an
+# overlay narrows it to its collector. The server sends none unless its settings name an endpoint.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-list-portal-telemetry
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - port: 4318
+          protocol: TCP
+---
 # The Status List Server's admin API, in any namespace until an overlay names it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

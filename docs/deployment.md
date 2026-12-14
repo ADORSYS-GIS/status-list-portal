@@ -111,8 +111,9 @@ The NetworkPolicies allow only this:
 - Every pod reaches DNS in `kube-system`, and Postgres on port 5432 wherever it runs.
 - The server reaches the admin API on port 8002: in any namespace in the base, and only on the pods of `statuslist` in the adorsys overlay.
 - Outside the cluster, the server reaches GitHub on port 443. Private and link-local addresses are left out, the cloud's metadata service with them.
+- The server sends telemetry over OTLP/HTTP to port 4318, where a collector listens: in any namespace in the base, and only to the cluster's shared OpenTelemetry Collector in `monitoring` in the adorsys overlay. It sends none unless its settings name an endpoint, as [telemetry.md](telemetry.md) describes.
 
-The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's pod addresses, which is safe only while nothing else can reach the server. Sending telemetry to a collector, as [telemetry.md](telemetry.md) describes, needs one more egress rule.
+The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's pod addresses, which is safe only while nothing else can reach the server.
 
 ### Prerequisites
 
@@ -121,6 +122,7 @@ The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's p
 - The GitHub OAuth app, and the admin key, with the portal listed in the Status List Server's registry. If the Status List Server's NetworkPolicy is on, it must admit the portal's server to the admin port.
 - The values of the Secrets. For the adorsys overlay, they go in AWS Secrets Manager, where the External Secrets Operator may read them.
 - An edge that terminates HTTPS for the portal's hostname, with its pod addresses in `APP_SERVER__TRUSTED_PROXIES`, on a cluster that enforces NetworkPolicy.
+- For the adorsys overlay's telemetry and alerts, the cluster's monitoring stack: its shared OpenTelemetry Collector, which forwards traces to Tempo, logs to Loki and metrics to Prometheus, with Prometheus's OTLP receiver on. Without it, the overlay's PrometheusRule cannot be applied, and the server's exports fail without stopping it.
 
 ### First install
 
@@ -203,7 +205,7 @@ The release workflow ends with the [deploy workflow](../.github/workflows/deploy
 It needs, once:
 
 - An IAM role that trusts GitHub's OIDC provider for the subject `repo:ADORSYS-GIS/status-list-portal:environment:adorsys` alone, so that only the deploy job may assume it, and that may call `eks:DescribeCluster` on the cluster.
-- An EKS access entry for the role, bound in the `status-list-portal` namespace, and nowhere else, to a role that may manage what the overlay applies: Deployments, Jobs, Services, ConfigMaps, ServiceAccounts, PodDisruptionBudgets, NetworkPolicies, Ingresses and ExternalSecrets, and read pods, their logs and events. Not SecretStores: see [The Secrets](#the-secrets).
+- An EKS access entry for the role, bound in the `status-list-portal` namespace, and nowhere else, to a role that may manage what the overlay applies: Deployments, Jobs, Services, ConfigMaps, ServiceAccounts, PodDisruptionBudgets, NetworkPolicies, Ingresses, ExternalSecrets and PrometheusRules, and read pods, their logs and events. Not SecretStores: see [The Secrets](#the-secrets).
 - An IAM role for the secret store that may read the `status-list-portal/*` secrets alone, and that trusts the cluster's OIDC provider for the ServiceAccount `status-list-portal-secrets` in `status-list-portal` alone.
 - `setup/` applied, and the secrets role named on its ServiceAccount, as [First install](#first-install) shows.
 - A GitHub environment named `adorsys`, with the deploy role's ARN as its secret `AWS_DEPLOY_ROLE_ARN`, and deployments allowed from `main` and `v*` tags only. Required reviewers on the environment make each deployment wait for one of them to approve it.
@@ -233,6 +235,17 @@ A failed deployment leaves the release published, and the running release in pla
      -o jsonpath='{.items[0].status.podIP}')
    kubectl -n default run netcheck --rm -i --restart=Never --image=busybox:1.37 -- \
      wget -T 5 -qO- "http://${ip}:8080/health/live"
+   ```
+
+6. Prometheus receives the portal's metrics, and loads its alerts: once the server has run for a minute, this prints the number of server pods that sent metrics in the last 5 minutes, at least `1`, and then `5`.
+
+   ```sh
+   kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090 &
+   sleep 2
+   curl -s localhost:9090/api/v1/query --data-urlencode 'query=count(target_info{job="status-list/status-list-portal"})' \
+     | jq -r '.data.result[0].value[1]'
+   curl -s localhost:9090/api/v1/rules | jq '[.data.groups[] | select(.name == "status-list-portal") | .rules[]] | length'
+   kill %1
    ```
 
 ### Upgrades
@@ -388,7 +401,7 @@ Finishing a sign-in is limited per client network: an IPv4 address, or an IPv6 /
 
 ## Telemetry
 
-[telemetry.md](telemetry.md) describes the logs, traces and metrics, and how to send them to an OpenTelemetry Collector.
+[telemetry.md](telemetry.md) describes the logs, traces and metrics, where to send them, and the alerts on them.
 
 ## Backtraces
 
