@@ -111,7 +111,7 @@ The NetworkPolicies allow only this:
 - Every pod reaches DNS in `kube-system`, and Postgres on port 5432 wherever it runs.
 - The server reaches the admin API on port 8002: in any namespace in the base, and only on the pods of `statuslist` in the adorsys overlay.
 - Outside the cluster, the server reaches GitHub on port 443. Private and link-local addresses are left out, the cloud's metadata service with them.
-- The server sends telemetry over OTLP/HTTP to port 4318, where a collector listens: in any namespace in the base, and only to the cluster's shared OpenTelemetry Collector in `monitoring` in the adorsys overlay. It sends none unless its settings name an endpoint, as [telemetry.md](telemetry.md) describes.
+- The server sends telemetry over OTLP/HTTP only to the cluster's shared OpenTelemetry Collector in `monitoring`, on port 4318. It sends none unless its settings name an endpoint, as [telemetry.md](telemetry.md) describes.
 
 The cluster must enforce them: `APP_SERVER__TRUSTED_PROXIES` trusts the edge's pod addresses, which is safe only while nothing else can reach the server.
 

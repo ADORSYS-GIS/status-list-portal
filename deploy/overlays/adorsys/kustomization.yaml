@@ -21,4 +21,3 @@ configMapGenerator:
         app.kubernetes.io/name: status-list-portal
 patches:
   - path: admin-api-peer.yaml
-  - path: telemetry-peers.yaml
