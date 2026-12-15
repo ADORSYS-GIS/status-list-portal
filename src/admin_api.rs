@@ -434,9 +434,11 @@ impl AdminApi {
             Ok(response) => {
                 let status = response.status();
                 span.record("http.response.status_code", i64::from(status.as_u16()));
-                // As for the server's requests, only a server error is one: the admin API
-                // answers 404 and 409 in the normal course of things.
-                let error_type = status.is_server_error().then(|| status.as_str().to_owned());
+                // Rejected admin credentials also indicate a broken integration. The admin
+                // API answers 404 and 409 in the normal course of things.
+                let error_type = (status.is_server_error()
+                    || matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN))
+                .then(|| status.as_str().to_owned());
                 (Some(i64::from(status.as_u16())), error_type)
             }
             Err(error) => (None, Some(error_type(error).to_owned())),

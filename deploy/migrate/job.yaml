@@ -1,0 +1,64 @@
+# `portal migrate`, with the migration role. It reads no other secret, so its Secret,
+# `status-list-portal-migrator`, holds `database-url` alone, and the server never sees it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: status-list-portal-migrate
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: migrate
+spec:
+  # A second try for a database that was briefly away; an advisory lock keeps overlapping
+  # runs from applying a migration twice.
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  # Kept a week, with its logs, unless the next deployment replaces it first.
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: status-list-portal
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: status-list-portal-migrate
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          # scripts/deploy.sh puts the release's digest here, once it has verified it.
+          image: ghcr.io/adorsys-gis/status-list-portal:set-by-deploy
+          imagePullPolicy: IfNotPresent
+          args: [migrate]
+          env:
+            - name: APP_DATABASE__URL_FILE
+              value: /run/secrets/portal/database-url
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/portal
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: status-list-portal-migrator
+            defaultMode: 0440

@@ -1,0 +1,117 @@
+# The server, which also serves the frontend. It reads its settings from the generated
+# ConfigMap and its secrets from the files of the `status-list-portal` Secret, which holds
+# `database-url`, `session-key`, `github-client-secret` and `admin-key.pem`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: status-list-portal
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+  annotations:
+    ignore-check.kube-linter.io/env-var-secret: "APP_GITHUB__CLIENT_SECRET_FILE names the file that holds the secret"
+spec:
+  # Each replica counts sign-ins on its own, and the database holds every other limit.
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # The new pod is ready before the old one stops.
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: status-list-portal
+        app.kubernetes.io/component: server
+    spec:
+      serviceAccountName: status-list-portal
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The preStop sleep (5 s), then up to 30 s for the requests in flight, then up to 10 s
+      # for the telemetry the server still holds.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Makes the Secret's files readable by the server's group.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          # scripts/deploy.sh puts the release's digest here, once it has verified it.
+          image: ghcr.io/adorsys-gis/status-list-portal:set-by-deploy
+          imagePullPolicy: IfNotPresent
+          args: [server]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: status-list-portal
+          env:
+            - name: APP_DATABASE__URL_FILE
+              value: /run/secrets/portal/database-url
+            - name: APP_SESSION__KEY_FILE
+              value: /run/secrets/portal/session-key
+            - name: APP_GITHUB__CLIENT_SECRET_FILE
+              value: /run/secrets/portal/github-client-secret
+            - name: APP_ADMIN_API__SIGNING_KEY_FILE
+              value: /run/secrets/portal/admin-key.pem
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # The server listens at once, since migrations run before the rollout. It gets a
+          # minute to start before the liveness probe takes over.
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          # Ready while the database answers and no migration it knows of is pending.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          lifecycle:
+            # The edge takes a moment to stop sending new requests to a stopping pod.
+            preStop:
+              sleep:
+                seconds: 5
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/portal
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: status-list-portal
+            defaultMode: 0440

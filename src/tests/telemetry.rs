@@ -416,22 +416,29 @@ async fn the_database_pool_is_reported() {
 
 #[tokio::test]
 async fn admin_api_failures_are_recorded_as_errors() {
+    for status in [503, 401, 403] {
+        assert_admin_api_failure_is_recorded(status).await;
+    }
+}
+
+async fn assert_admin_api_failure_is_recorded(status: u16) {
     let recorder = TelemetryRecorder::start(Sampler::AlwaysOn);
     let (app, _anon) = TestApp::init().empty().await;
     let user = app.db_new_registrant("octocat").await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(503))
+        .respond_with(ResponseTemplate::new(status))
         .mount(app.admin_api())
         .await;
 
     let response = user.post("/api/v1/issuers", &new_issuer_body()).await;
 
     assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let status = status.to_string();
     let failed = [
         ("http.request.method", "GET"),
         ("url.template", "/admin/v1/issuers"),
-        ("http.response.status_code", "503"),
-        ("error.type", "503"),
+        ("http.response.status_code", status.as_str()),
+        ("error.type", status.as_str()),
     ];
     let metrics = app.metrics();
     assert_eq!(metrics.count("http.client.request.duration", &failed), 1);
@@ -444,7 +451,10 @@ async fn admin_api_failures_are_recorded_as_errors() {
     assert_eq!(attribute(request, "error.type").as_deref(), Some("502"));
     let call = span(&spans, "GET /admin/v1/issuers");
     assert!(matches!(call.status, Status::Error { .. }));
-    assert_eq!(attribute(call, "error.type").as_deref(), Some("503"));
+    assert_eq!(
+        attribute(call, "error.type").as_deref(),
+        Some(status.as_str())
+    );
 
     let lines = recorder.lines();
     let failure = lines

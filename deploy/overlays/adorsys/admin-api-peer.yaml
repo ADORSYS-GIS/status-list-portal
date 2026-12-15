@@ -1,0 +1,18 @@
+# The admin API of `statuslist` only: its pods, on their admin port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-list-portal-admin-api
+spec:
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: statuslist
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: status-list-server
+              app.kubernetes.io/instance: statuslist
+      ports:
+        - port: 8002
+          protocol: TCP

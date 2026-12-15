@@ -1,0 +1,17 @@
+# A node drain may evict one server pod at a time. With one replica, the portal is down until
+# its pod starts elsewhere; with more, the others keep serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: status-list-portal
+  labels:
+    app.kubernetes.io/name: status-list-portal
+    app.kubernetes.io/component: server
+spec:
+  maxUnavailable: 1
+  # A pod that is not ready serves nothing, so draining it costs nothing.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: status-list-portal
+      app.kubernetes.io/component: server
