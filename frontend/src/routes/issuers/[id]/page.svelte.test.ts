@@ -40,6 +40,7 @@ function pageData(keys = 1, limit: number | null = 2) {
     issuerVersion: '7',
     user: null,
     terms: null,
+    appError: null,
     legal: {
       terms: 'https://portal.example.com/terms',
       privacyNotice: 'https://portal.example.com/privacy',
