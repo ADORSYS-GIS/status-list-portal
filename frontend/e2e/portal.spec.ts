@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 
-import { ADMIN_API, GITHUB, GITHUB_USER_COOKIE } from './settings.ts';
+import { ADMIN_API, GITHUB, GITHUB_USER_COOKIE, PORTAL } from './settings.ts';
 
 /** The sandbox's issuer lifetime, in seconds. */
 const LIFETIME = 30 * 24 * 60 * 60;
@@ -191,6 +191,42 @@ async function fieldContrasts(field: Locator) {
     placeholder: placeholder === null ? null : contrast(placeholder, inside),
   };
 }
+
+test('legal links survive terms and account API failures', async ({ page }) => {
+  const links = [
+    { name: 'Terms of use', path: '/terms' },
+    { name: 'Privacy notice', path: '/privacy' },
+    { name: 'Imprint', path: '/imprint' },
+  ];
+  async function checkFooter() {
+    const footer = page.getByRole('contentinfo');
+    for (const { name, path } of links) {
+      await expect(footer.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        `${PORTAL.url}${path}`,
+      );
+    }
+  }
+
+  let termsFailed = false;
+  await page.route('**/api/v1/terms', (route) => {
+    termsFailed = true;
+    return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto('/');
+  const termsStatus = await page.evaluate(async () => (await fetch('/api/v1/terms')).status);
+  expect(termsStatus).toBe(503);
+  expect(termsFailed).toBe(true);
+  await checkFooter();
+
+  await page.unroute('**/api/v1/terms');
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
+  await checkFooter();
+});
 
 test('a developer signs in with GitHub and out again', async ({ page }, testInfo) => {
   await signIn(page, accountFor(testInfo));

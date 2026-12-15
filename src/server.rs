@@ -47,7 +47,12 @@ impl ServerContext {
         let admin_api = AdminApi::new(&config.admin_api, meter)?;
         let rate_limiter = RateLimiter::new(config.rate_limits, metrics.clone());
         let frontend = match &config.server.frontend_dir {
-            Some(dir) => Some(Arc::new(Frontend::load(dir)?)),
+            Some(dir) => Some(Arc::new(Frontend::load(
+                dir,
+                &config.terms.url,
+                &config.privacy_notice.url,
+                &config.imprint.url,
+            )?)),
             None => None,
         };
         Ok(Self::new(ServerContextInner {

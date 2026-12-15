@@ -20,15 +20,21 @@ pub struct TermsResponse {
     /// Where the current terms are published.
     #[schema(example = "https://portal.example.com/terms")]
     url: String,
+    /// Where the privacy notice is published.
+    #[schema(example = "https://portal.example.com/privacy")]
+    privacy_notice_url: String,
+    /// Where the imprint is published.
+    #[schema(example = "https://portal.example.com/imprint")]
+    imprint_url: String,
 }
 
-/// The current terms of use.
+/// The current terms of use, with links to the privacy notice and imprint.
 #[utoipa::path(
     get,
     path = "/api/v1/terms",
     tag = "terms",
     responses(
-        (status = 200, description = "The current terms of use.", body = TermsResponse),
+        (status = 200, description = "The current terms of use, with links to the privacy notice and imprint.", body = TermsResponse),
     ),
 )]
 pub async fn get_terms(ctx: ServerContext) -> Json<TermsResponse> {
@@ -36,6 +42,8 @@ pub async fn get_terms(ctx: ServerContext) -> Json<TermsResponse> {
     Json(TermsResponse {
         version: terms.version.clone(),
         url: terms.url.to_string(),
+        privacy_notice_url: ctx.config.privacy_notice.url.to_string(),
+        imprint_url: ctx.config.imprint.url.to_string(),
     })
 }
 

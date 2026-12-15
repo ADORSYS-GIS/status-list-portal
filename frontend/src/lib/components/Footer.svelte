@@ -1,16 +1,16 @@
 <script lang="ts">
-  import type { Terms } from '#lib/api/index.ts';
+  import type { LegalDocuments } from '#lib/legal-documents.ts';
 
-  let { terms }: { terms: Terms | null } = $props();
+  let { legal }: { legal: LegalDocuments } = $props();
 </script>
 
 <footer>
   <div class="bar">
     <span>A sandbox for the Status List Server, run by adorsys.</span>
     <ul>
-      {#if terms}
-        <li><a href={terms.url} rel="external">Terms of use</a></li>
-      {/if}
+      <li><a href={legal.terms} rel="external">Terms of use</a></li>
+      <li><a href={legal.privacyNotice} rel="external">Privacy notice</a></li>
+      <li><a href={legal.imprint} rel="external">Imprint</a></li>
       <li>
         <a href="https://github.com/adorsys/status-list-server" rel="external">Status List Server</a
         >
@@ -39,6 +39,7 @@
 
   ul {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-4);
     margin: 0;
     padding: 0;

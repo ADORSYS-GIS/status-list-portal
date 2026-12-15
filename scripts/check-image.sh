@@ -83,6 +83,8 @@ APP_MANAGEMENT_API__URL=https://status.example.com
 APP_MANAGEMENT_API__AUDIENCE=https://status.example.com
 APP_TERMS__VERSION=ci
 APP_TERMS__URL=https://example.com/terms
+APP_PRIVACY_NOTICE__URL=https://example.com/privacy
+APP_IMPRINT__URL=https://example.com/imprint
 EOF
 
 echo "Checking that it migrates the database"
