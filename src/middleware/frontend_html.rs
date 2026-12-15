@@ -49,7 +49,10 @@ impl Frontend {
         })?;
         let html = html
             .replace("__TERMS_URL__", &html_attribute(terms.as_str()))
-            .replace("__PRIVACY_NOTICE_URL__", &html_attribute(privacy_notice.as_str()))
+            .replace(
+                "__PRIVACY_NOTICE_URL__",
+                &html_attribute(privacy_notice.as_str()),
+            )
             .replace("__IMPRINT_URL__", &html_attribute(imprint.as_str()));
         let policy = page_policy(&html)
             .with_context(|| format!("{} states no content security policy", page.display()))?;

@@ -35,7 +35,17 @@ function issuer(keys = 1, limit: number | null = 2) {
 }
 
 function pageData(keys = 1, limit: number | null = 2) {
-  return { issuer: issuer(keys, limit), issuerVersion: '7', user: null, terms: null };
+  return {
+    issuer: issuer(keys, limit),
+    issuerVersion: '7',
+    user: null,
+    terms: null,
+    legal: {
+      terms: 'https://portal.example.com/terms',
+      privacyNotice: 'https://portal.example.com/privacy',
+      imprint: 'https://portal.example.com/imprint',
+    },
+  };
 }
 
 beforeEach(() => post.mockReset());

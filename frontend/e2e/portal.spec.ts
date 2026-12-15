@@ -214,6 +214,8 @@ test('legal links survive terms and account API failures', async ({ page }) => {
     return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
   });
   await page.goto('/');
+  const termsStatus = await page.evaluate(async () => (await fetch('/api/v1/terms')).status);
+  expect(termsStatus).toBe(503);
   expect(termsFailed).toBe(true);
   await checkFooter();
 
