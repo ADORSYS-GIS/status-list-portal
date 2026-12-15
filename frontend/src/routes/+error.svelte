@@ -1,6 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { legalDocuments } from '#lib/legal-documents.ts';
+  import Footer from '#lib/components/Footer.svelte';
+  import '#lib/css/global.css';
 </script>
 
 <svelte:head>
@@ -25,3 +28,4 @@
   <p class="lead">{page.error?.message ?? 'Please try again in a moment.'}</p>
 {/if}
 <p><a href={resolve('/')}>Go to the home page</a></p>
+<Footer legal={legalDocuments()} />

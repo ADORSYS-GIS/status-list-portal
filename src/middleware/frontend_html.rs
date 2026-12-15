@@ -16,9 +16,9 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use http::header::{ACCEPT, ALLOW, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use http::{HeaderMap, HeaderValue, Method};
+use url::Url;
 
 use crate::util::errors;
-
 /// The page the frontend's build writes for every path that it routes itself.
 const FALLBACK_PAGE: &str = "200.html";
 /// Paths the backend answers itself.
@@ -37,11 +37,20 @@ pub struct Frontend {
 impl Frontend {
     /// Reads the build in `dir`. Fails when the frontend is not built, or was built without
     /// its content security policy.
-    pub fn load(dir: &Path) -> anyhow::Result<Self> {
+    pub fn load(
+        dir: &Path,
+        terms: &Url,
+        privacy_notice: &Url,
+        imprint: &Url,
+    ) -> anyhow::Result<Self> {
         let page = dir.join(FALLBACK_PAGE);
         let html = std::fs::read_to_string(&page).with_context(|| {
             format!("failed to read {}; is the frontend built?", page.display())
         })?;
+        let html = html
+            .replace("__TERMS_URL__", &html_attribute(terms.as_str()))
+            .replace("__PRIVACY_NOTICE_URL__", &html_attribute(privacy_notice.as_str()))
+            .replace("__IMPRINT_URL__", &html_attribute(imprint.as_str()));
         let policy = page_policy(&html)
             .with_context(|| format!("{} states no content security policy", page.display()))?;
         // A policy in a `<meta>` tag cannot forbid framing; the header can.
@@ -55,6 +64,14 @@ impl Frontend {
             content_security_policy,
         })
     }
+}
+
+fn html_attribute(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 pub(super) fn is_backend_path(path: &str) -> bool {

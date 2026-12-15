@@ -192,7 +192,7 @@ async function fieldContrasts(field: Locator) {
   };
 }
 
-test('every page links the legal documents', async ({ page }, testInfo) => {
+test('legal links survive terms and account API failures', async ({ page }) => {
   const links = [
     { name: 'Terms of use', path: '/terms' },
     { name: 'Privacy notice', path: '/privacy' },
@@ -208,13 +208,21 @@ test('every page links the legal documents', async ({ page }, testInfo) => {
     }
   }
 
+  let termsFailed = false;
+  await page.route('**/api/v1/terms', (route) => {
+    termsFailed = true;
+    return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+  });
   await page.goto('/');
+  expect(termsFailed).toBe(true);
   await checkFooter();
-  await page.goto('/missing');
-  await checkFooter();
-  await signIn(page, accountFor(testInfo));
-  await checkFooter();
-  await page.goto('/issuers/new');
+
+  await page.unroute('**/api/v1/terms');
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
   await checkFooter();
 });
 

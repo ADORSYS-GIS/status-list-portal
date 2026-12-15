@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 
 import { createApi, errorMessage } from '#lib/api/index.ts';
+import { legalDocuments } from '#lib/legal-documents.ts';
 
 import type { LayoutLoad } from './$types';
 
@@ -13,5 +14,5 @@ export const load: LayoutLoad = async ({ fetch }) => {
   if (me.error && me.response.status !== 401) {
     error(me.response.status, errorMessage(me.error));
   }
-  return { user: me.data ?? null, terms: terms.data ?? null };
+  return { user: me.data ?? null, terms: terms.data ?? null, legal: legalDocuments() };
 };

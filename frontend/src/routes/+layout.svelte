@@ -52,7 +52,7 @@
   </div>
   {@render children()}
 </main>
-<Footer terms={data.terms} />
+<Footer legal={data.legal} />
 
 <style>
   .skip {
