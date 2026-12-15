@@ -10,6 +10,7 @@
   import Footer from '#lib/components/Footer.svelte';
   import Header from '#lib/components/Header.svelte';
   import Notice from '#lib/components/Notice.svelte';
+  import ErrorView from '#lib/components/ErrorView.svelte';
   import { notices } from '#lib/notices.svelte.ts';
 
   let { data, children } = $props();
@@ -50,7 +51,11 @@
       {/key}
     {/if}
   </div>
-  {@render children()}
+  {#if data.appError}
+    <ErrorView status={data.appError.status} message={data.appError.message} />
+  {:else}
+    {@render children()}
+  {/if}
 </main>
 <Footer legal={data.legal} />
 
