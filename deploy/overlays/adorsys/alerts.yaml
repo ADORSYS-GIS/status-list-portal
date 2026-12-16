@@ -22,9 +22,11 @@ spec:
             summary: Prometheus has received no metrics from the portal for 15 minutes.
             description: The portal's other alerts cannot fire without them.
             runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+        # increase() stretches a count to the edges of its 15 minutes, so one event can read
+        # 1.05. The counts here are rounded down to whole events.
         - alert: PortalSignInsFailing
           expr: |-
-            sum(increase(portal_sign_ins_total{job="status-list/status-list-portal", portal_sign_in_outcome="failed"}[15m])) > 1
+            floor(sum(increase(portal_sign_ins_total{job="status-list/status-list-portal", portal_sign_in_outcome="failed"}[15m]))) >= 2
           labels:
             severity: critical
             namespace: status-list-portal
@@ -53,7 +55,7 @@ spec:
             runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
         - alert: PortalSandboxFull
           expr: |-
-            sum(increase(portal_sandbox_refusals_total{job="status-list/status-list-portal", portal_sandbox_limit="active_issuers"}[15m])) > 0
+            floor(sum(increase(portal_sandbox_refusals_total{job="status-list/status-list-portal", portal_sandbox_limit="active_issuers"}[15m]))) > 0
           labels:
             severity: warning
             namespace: status-list-portal
@@ -63,7 +65,7 @@ spec:
             runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
         - alert: PortalSignInsRateLimited
           expr: |-
-            sum(increase(portal_rate_limited_total{job="status-list/status-list-portal", portal_rate_limit_action="sign_in"}[15m])) > 10
+            floor(sum(increase(portal_rate_limited_total{job="status-list/status-list-portal", portal_rate_limit_action="sign_in"}[15m]))) > 10
           labels:
             severity: warning
             namespace: status-list-portal
