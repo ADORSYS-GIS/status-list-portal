@@ -174,7 +174,7 @@ If the database's certificate needs a CA of its own, add `--from-file=database-c
 
 `scripts/deploy.sh` takes these steps, which can also be run by hand:
 
-1. It takes the image's digest from the release's notes, `gh release view v0.1.0`, and verifies it with `scripts/verify-image.sh`.
+1. It takes the image's digest from the release's notes, `gh release view v0.1.0`, and verifies it with `scripts/verify-image.sh`. Then `kubectl kustomize portal`, with the digest in place of the image, goes to `kubectl apply --dry-run=server -f -`: a kind the cluster lacks, or an object the deploy may not manage, stops the deploy before the migrations run.
 2. `kubectl -n portal delete job status-list-portal-migrate --ignore-not-found --cascade=foreground` removes the last migration job, whose pod template cannot change, and its pods.
 3. `kubectl kustomize portal/migrate`, with the digest in place of the image, goes to `kubectl apply -f -`, which starts the new one.
 4. `kubectl -n portal wait --for=condition=complete job/status-list-portal-migrate --timeout=11m` waits for it to complete. The job tries three times and gives up after 10 minutes; if it fails, `kubectl -n portal logs job/status-list-portal-migrate` shows why, and the server must stay as it is. The script stops as soon as the job fails, where `wait` waits for its timeout.
