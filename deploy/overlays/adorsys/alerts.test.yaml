@@ -1,0 +1,179 @@
+# Tests of the alerts in alerts.yaml, which scripts/check-manifests.sh runs with promtool on the
+# rules it extracts from them as alerts.rules.yaml. The series start at zero where the portal
+# starts them so, as docs/telemetry.md says. The rules run every 20 seconds, so that they are
+# also checked between samples, where increase() reads more than the count.
+rule_files:
+  - alerts.rules.yaml
+evaluation_interval: 20s
+tests:
+  - interval: 1m
+    input_series:
+      - series: target_info{job="status-list/status-list-portal", instance="a"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PortalMetricsMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PortalMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-list-portal
+              job: status-list/status-list-portal
+            exp_annotations:
+              summary: Prometheus has received no metrics from the portal for 15 minutes.
+              description: The portal's other alerts cannot fire without them.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+
+  # One failed sign-in is not enough; a second within 15 minutes is. Other outcomes never are.
+  - interval: 1m
+    input_series:
+      - series: portal_sign_ins_total{job="status-list/status-list-portal", instance="a", portal_sign_in_outcome="failed"}
+        values: 0x20 1 2x10
+      - series: portal_sign_ins_total{job="status-list/status-list-portal", instance="a", portal_sign_in_outcome="denied"}
+        values: 0+5x30
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: PortalSignInsFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PortalSignInsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: status-list-portal
+            exp_annotations:
+              summary: Developers cannot sign in.
+              description: 2 sign-ins failed in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+
+  # A kind of error appears with its first failed calls, all three within one export here:
+  # three failed calls fire the alert, two do not, and neither do those older than 15 minutes.
+  # Calls that succeed never do.
+  - interval: 1m
+    input_series:
+      - series: http_client_request_duration_seconds_count{job="status-list/status-list-portal", instance="a", error_type="401"}
+        values: _x5 3x20
+      - series: http_client_request_duration_seconds_count{job="status-list/status-list-portal", instance="a", error_type="connect"}
+        values: _x5 1 2x20
+      - series: http_client_request_duration_seconds_count{job="status-list/status-list-portal", instance="a", error_type="timeout"}
+        values: 1x20 2 3 4x10
+      - series: http_client_request_duration_seconds_count{job="status-list/status-list-portal", instance="a"}
+        values: 0+10x30
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PortalAdminApiErrors
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PortalAdminApiErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: status-list-portal
+              error_type: "401"
+            exp_annotations:
+              summary: The Status List Server's admin API fails the portal's calls.
+              description: 3 calls failed with 401 in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+      - eval_time: 25m
+        alertname: PortalAdminApiErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: status-list-portal
+              error_type: timeout
+            exp_annotations:
+              summary: The Status List Server's admin API fails the portal's calls.
+              description: 3 calls failed with timeout in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+
+  # The first refusal fires the alert, which clears 15 minutes after the last one. Other limits
+  # never fire it.
+  - interval: 1m
+    input_series:
+      - series: portal_sandbox_refusals_total{job="status-list/status-list-portal", instance="a", portal_sandbox_limit="active_issuers"}
+        values: 0x10 1x20
+      - series: portal_sandbox_refusals_total{job="status-list/status-list-portal", instance="a", portal_sandbox_limit="issuers_per_account"}
+        values: 0+1x30
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PortalSandboxFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-list-portal
+            exp_annotations:
+              summary: The sandbox is full.
+              description: 1 registrations or renewals found no room in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+      - eval_time: 30m
+        alertname: PortalSandboxFull
+        exp_alerts: []
+
+  # More than ten refused sign-ins in 15 minutes fire the alert. Other actions never do.
+  - interval: 1m
+    input_series:
+      - series: portal_rate_limited_total{job="status-list/status-list-portal", instance="a", portal_rate_limit_action="sign_in"}
+        values: 0x10 2 4 6 8 10 12
+      - series: portal_rate_limited_total{job="status-list/status-list-portal", instance="a", portal_rate_limit_action="register"}
+        values: 0+5x20
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: PortalSignInsRateLimited
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PortalSignInsRateLimited
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-list-portal
+            exp_annotations:
+              summary: The sign-in rate limit refuses many sign-ins.
+              description: 12 sign-ins were refused in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+
+  # Between samples, one failed sign-in and ten refused ones stay below their alerts.
+  - interval: 1m
+    input_series:
+      - series: portal_sign_ins_total{job="status-list/status-list-portal", instance="a", portal_sign_in_outcome="failed"}
+        values: 0x40 1x30
+      - series: portal_rate_limited_total{job="status-list/status-list-portal", instance="a", portal_rate_limit_action="sign_in"}
+        values: 0x40 10x30
+    alert_rule_test:
+      - eval_time: 45m40s
+        alertname: PortalSignInsFailing
+        exp_alerts: []
+      - eval_time: 45m40s
+        alertname: PortalSignInsRateLimited
+        exp_alerts: []
+
+  # Between samples, two failed sign-ins and eleven refused ones fire their alerts, which count
+  # whole sign-ins.
+  - interval: 1m
+    input_series:
+      - series: portal_sign_ins_total{job="status-list/status-list-portal", instance="a", portal_sign_in_outcome="failed"}
+        values: 0x40 2x30
+      - series: portal_rate_limited_total{job="status-list/status-list-portal", instance="a", portal_rate_limit_action="sign_in"}
+        values: 0x40 11x30
+    alert_rule_test:
+      - eval_time: 45m40s
+        alertname: PortalSignInsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: status-list-portal
+            exp_annotations:
+              summary: Developers cannot sign in.
+              description: 2 sign-ins failed in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts
+      - eval_time: 45m40s
+        alertname: PortalSignInsRateLimited
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-list-portal
+            exp_annotations:
+              summary: The sign-in rate limit refuses many sign-ins.
+              description: 11 sign-ins were refused in the last 15 minutes.
+              runbook_url: https://github.com/ADORSYS-GIS/status-list-portal/blob/main/docs/telemetry.md#alerts

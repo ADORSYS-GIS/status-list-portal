@@ -10,6 +10,7 @@ resources:
   - ../../base
   - external-secrets.yaml
   - ingress.yaml
+  - alerts.yaml
 configMapGenerator:
   - name: status-list-portal
     behavior: replace

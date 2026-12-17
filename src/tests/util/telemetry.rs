@@ -97,6 +97,19 @@ impl RecordedMetrics {
         self.metric(name).is_some()
     }
 
+    /// Whether counter `name` has a series with exactly `attributes`, whatever its value.
+    #[track_caller]
+    pub fn has_series(&self, name: &str, attributes: &[(&str, &str)]) -> bool {
+        match self.metric(name) {
+            Some(AggregatedMetrics::U64(MetricData::Sum(sum))) => sum.data_points().any(|point| {
+                point.attributes().count() == attributes.len()
+                    && carries(point.attributes(), attributes)
+            }),
+            Some(other) => panic!("{name} is not a counter: {other:?}"),
+            None => false,
+        }
+    }
+
     fn metric(&self, name: &str) -> Option<&AggregatedMetrics> {
         self.0
             .iter()
