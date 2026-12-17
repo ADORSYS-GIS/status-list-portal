@@ -398,6 +398,32 @@ async fn sign_ins_are_counted_by_outcome() {
 }
 
 #[tokio::test]
+async fn the_series_alerts_watch_start_at_zero() {
+    let (app, _anon) = TestApp::init().empty().await;
+
+    let metrics = app.metrics();
+
+    let watched = [
+        ("portal.sign_ins", ("portal.sign_in.outcome", "failed")),
+        (
+            "portal.sandbox.refusals",
+            ("portal.sandbox.limit", "active_issuers"),
+        ),
+        (
+            "portal.rate_limited",
+            ("portal.rate_limit.action", "sign_in"),
+        ),
+    ];
+    for (name, attribute) in watched {
+        assert!(
+            metrics.has_series(name, &[attribute]),
+            "{name} has no {attribute:?}"
+        );
+        assert_eq!(metrics.sum(name, &[]), 0, "{name}");
+    }
+}
+
+#[tokio::test]
 async fn the_database_pool_is_reported() {
     let (app, _anon) = TestApp::init().empty().await;
     let user = app.db_new_user("octocat").await;

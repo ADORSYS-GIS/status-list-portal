@@ -290,6 +290,37 @@ jobs:
           tar -xzf "${dir}/kube-linter-linux.tar.gz" -C "$dir" kube-linter
           echo "$dir" >> "$GITHUB_PATH"
 
+      - name: Install promtool
+        env:
+          PROMETHEUS_VERSION: 3.16.0
+          PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
+        run: |
+          dir="${RUNNER_TEMP}/promtool"
+          archive="prometheus-${PROMETHEUS_VERSION}.linux-amd64"
+          mkdir -p "$dir"
+          curl --silent --show-error --fail --location \
+            --retry 5 --retry-delay 5 --retry-connrefused \
+            --output "${dir}/${archive}.tar.gz" \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/${archive}.tar.gz"
+          echo "${PROMETHEUS_SHA256}  ${dir}/${archive}.tar.gz" | sha256sum --check --strict
+          tar -xzf "${dir}/${archive}.tar.gz" -C "$dir" --strip-components=1 "${archive}/promtool"
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Install yq
+        env:
+          YQ_VERSION: v4.54.3
+          YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        run: |
+          dir="${RUNNER_TEMP}/yq"
+          mkdir -p "$dir"
+          curl --silent --show-error --fail --location \
+            --retry 5 --retry-delay 5 --retry-connrefused \
+            --output "${dir}/yq" \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  ${dir}/yq" | sha256sum --check --strict
+          chmod +x "${dir}/yq"
+          echo "$dir" >> "$GITHUB_PATH"
+
       # The kubectl the deploy workflow applies them with.
       - name: Install kubectl
         run: bash scripts/install-kubectl.sh

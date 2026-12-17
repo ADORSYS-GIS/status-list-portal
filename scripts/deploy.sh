@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploys a release of the portal with kubectl: verifies the image the release published, runs
-# the migration job with it and waits for it, then applies the server and waits for its
+# Deploys a release of the portal with kubectl: verifies the image the release published, has
+# the cluster check the server's manifests, runs the migration job with the image and waits
+# for it, then applies the server and waits for its
 # rollout. Removes the portal's NetworkPolicies that the manifests no longer have. Stops at
 # the first failure, with the job's log. The overlay holds the server's
 # kustomization, and the migration job's in its migrate/ directory. The deploy workflow runs
@@ -91,6 +92,12 @@ kubectl=(kubectl)
 if [ -n "$server_namespace" ]; then
     kubectl+=(--namespace "$server_namespace")
 fi
+
+# The cluster checks the server's objects as it would apply them, their kinds and this
+# identity's permissions included, so that one it would refuse stops the deploy before the
+# migrations run. The migration job is left out: the last run's would refuse the new one.
+echo "Checking the manifests of ${tag} with the cluster"
+"${kubectl[@]}" apply --dry-run=server --filename "$server_manifests" > /dev/null
 
 # A Job's pod template cannot change, so the last run makes way for this one. A run in
 # progress is stopped, and its pods are gone before the next starts.

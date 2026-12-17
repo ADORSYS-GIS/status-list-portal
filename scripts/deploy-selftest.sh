@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proves that deploy.sh removes only the NetworkPolicies the manifests no longer have, and none
-# when it cannot list them all, with kubectl, gh and verify-image.sh stubbed, so no cluster or
-# network. CI runs it, so that an edit that could delete a policy still in use fails there.
+# when it cannot list them all, and that it changes nothing when the cluster refuses the
+# manifests, with kubectl, gh and verify-image.sh stubbed, so no cluster or network. CI runs it, so that an edit that could delete a policy still in use fails there.
 #
 #   bash scripts/deploy-selftest.sh
 set -euo pipefail
@@ -44,13 +44,15 @@ case " $* " in
         [ -z "$STUB_LIVE" ] || echo "$STUB_LIVE"
         exit "$STUB_LIVE_STATUS"
         ;;
+    *" apply --dry-run=server "*) exit "$STUB_DRY_RUN_STATUS" ;;
     *" delete "* | *" apply "* | *" rollout status "*) ;;
     *) exit 1 ;;
 esac
 STUB
 chmod +x "${work}/bin/gh" "${work}/bin/kubectl"
 
-export STUB_CALLS="$calls" STUB_RENDERED STUB_RENDERED_STATUS STUB_LIVE STUB_LIVE_STATUS
+export STUB_CALLS="$calls" STUB_RENDERED STUB_RENDERED_STATUS STUB_LIVE STUB_LIVE_STATUS \
+    STUB_DRY_RUN_STATUS
 
 # Two policies in the manifests, and a third on the cluster that they no longer have: every
 # later case changes one thing.
@@ -61,6 +63,7 @@ reset() {
     STUB_RENDERED_STATUS=0
     STUB_LIVE=$(printf '%s\n' "${POLICY}-migrate" "${POLICY}-server" "${POLICY}-smtp")
     STUB_LIVE_STATUS=0
+    STUB_DRY_RUN_STATUS=0
 }
 
 deploy() {
@@ -117,3 +120,18 @@ if [ -n "$(deleted_policies)" ]; then
     exit 1
 fi
 echo "deletes nothing when the manifests list no policy"
+
+# The cluster refuses an object, such as one of a kind it lacks or that the deploy may not manage.
+reset
+STUB_DRY_RUN_STATUS=1
+if output=$(deploy); then
+    echo "::error::deploy.sh succeeded although the cluster refused the manifests."
+    echo "$output"
+    exit 1
+fi
+if grep -E ' delete | apply ' "$calls" | grep -qv -- '--dry-run=server'; then
+    echo "::error::deploy.sh changed the cluster although it refused the manifests:"
+    grep -E ' delete | apply ' "$calls" | grep -v -- '--dry-run=server'
+    exit 1
+fi
+echo "changes nothing when the cluster refuses the manifests"
